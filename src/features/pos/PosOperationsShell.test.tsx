@@ -79,12 +79,32 @@ describe("POS operations dashboard Staging shell", () => {
     expect(screen.getByRole("navigation", { name: "أقسام نقطة البيع" })).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "ابحث عن صنف" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "الدفع غير متاح في المعاينة" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "تحصيل المبلغ" })).toBeInTheDocument();
     expect(screen.getByText("branch-cashier")).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "أقسام نقطة البيع" }));
     expect(screen.getByRole("menuitem", { name: /منيو الكاشير والأسعار/ }))
       .toHaveAttribute("href", "/pos/menu");
+  });
+
+  it("persists the auto-print setting on this device", async () => {
+    window.localStorage.clear();
+    const user = userEvent.setup();
+    const first = render(<PosOperationsShell catalog={catalog} />);
+    await user.click(screen.getByRole("button", { name: "أقسام نقطة البيع" }));
+    await user.click(screen.getByRole("menuitem", { name: "الإعدادات" }));
+    const toggle = screen.getByRole("checkbox", { name: "الطباعة التلقائية" });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "حفظ الإعدادات" })).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(window.localStorage.getItem("basicdiet:pos:auto-print:v1")).toBe("1");
+    first.unmount();
+    render(<PosOperationsShell catalog={catalog} />);
+    await user.click(screen.getByRole("button", { name: "أقسام نقطة البيع" }));
+    await user.click(screen.getByRole("menuitem", { name: "الإعدادات" }));
+    expect(screen.getByRole("checkbox", { name: "الطباعة التلقائية" })).toBeChecked();
+    window.localStorage.clear();
   });
 
   it("uses the published catalog for overview numbers and no fabricated sales", async () => {

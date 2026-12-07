@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PosWorkspace } from "./PosWorkspace";
@@ -72,7 +72,7 @@ describe("POS preview workspace", () => {
     expect(cart.getByRole("listitem")).toHaveTextContent("37.00");
     expect(screen.getByRole("button", { name: "المطعم" })).toHaveAttribute("aria-pressed", "true");
     expect(cart.queryByRole("button", { name: "الدفع غير متاح في المعاينة" })).not.toBeInTheDocument();
-    expect(cart.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" })).toBeInTheDocument();
+    expect(cart.getByRole("button", { name: "تحصيل المبلغ" })).toBeInTheDocument();
   });
 
   it("shows all items immediately and updates product cards for channel and category", async () => {
@@ -114,90 +114,47 @@ describe("POS preview workspace", () => {
     expect(screen.queryByRole("group", { name: "نوع طلب المطعم" })).not.toBeInTheDocument();
   });
 
-  it("requests a server-side published catalogue quote without enabling payment", async () => {
+  it("prices restaurant sales only through the authoritative invoice quote", async () => {
     const user = userEvent.setup();
-    vi.mocked(fetchPosQuote).mockResolvedValueOnce({
-      revision: 1,
-      currency: "SAR",
-      channel: "restaurant",
-      lines: [{
-        productId: "water", name: "مياه", variantId: "bottle",
-        variantLabel: "عبوة", quantity: 1,
-        basePriceHalalas: 300, addons: [],
-        unitPriceHalalas: 300, lineTotalHalalas: 300,
-      }],
-      itemCount: 1,
-      provisionalSubtotalHalalas: 300,
-      finalPayableHalalas: null,
-      taxHalalas: null,
-      discountHalalas: null,
-      canCommit: false,
-      note: "مراجعة سعر",
-    });
+    vi.mocked(fetchPosQuote).mockReset();
     render(<PosWorkspace catalog={catalog} />);
     await user.type(screen.getByRole("searchbox", { name: "ابحث عن صنف" }), "مياه");
     await user.click(screen.getByRole("button", { name: /مياه/ }));
-    await user.click(screen.getByRole("button", { name: "مراجعة الأسعار من السيرفر" }));
-    expect(fetchPosQuote).toHaveBeenCalledWith({
-      revision: 1,
-      channel: "restaurant",
-      items: [{ productId: "water", variantId: "bottle", quantity: 1, addonIds: [] }],
-    });
-    const quote = within(await screen.findByRole("region", { name: "نتيجة تسعير السيرفر" }));
-    expect(quote.getByText(/3\.00/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" })).toBeDisabled();
-    // A read-only Stage E quote can never unlock Stage F invoice creation.
-    expect(screen.queryByRole("dialog", { name: /مراجعة الطلب وتأكيد الفاتورة/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "الدفع غير متاح في المعاينة" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "مراجعة الأسعار من السيرفر" })).not.toBeInTheDocument();
+    // Without a verified server invoice quote, payment stays locked.
+    expect(screen.getByRole("button", { name: "تحصيل المبلغ" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /دفع كاش|دفع شبكة/ })).not.toBeInTheDocument();
+    expect(fetchPosQuote).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: /مراجعة الطلب/ })).not.toBeInTheDocument();
   });
 
-  it("fails closed when server quote totals are inconsistent", async () => {
+  it("fails closed when an app-channel server quote total is inconsistent", async () => {
     const user = userEvent.setup();
-    vi.mocked(fetchPosQuote).mockResolvedValueOnce({
-      revision: 1, currency: "SAR", channel: "restaurant",
+    vi.mocked(fetchPosQuote).mockReset();
+    vi.mocked(fetchPosQuote).mockResolvedValue({
+      revision: 1, currency: "SAR", channel: "hungerstation",
       lines: [{
         productId: "water", name: "مياه", variantId: "bottle", variantLabel: "عبوة",
-        quantity: 1, basePriceHalalas: 300, addons: [], unitPriceHalalas: 300,
-        lineTotalHalalas: 300,
+        quantity: 1, basePriceHalalas: 400, addons: [], unitPriceHalalas: 400,
+        lineTotalHalalas: 400,
       }],
-      itemCount: 1, provisionalSubtotalHalalas: 500,
+      itemCount: 1, provisionalSubtotalHalalas: 900,
       finalPayableHalalas: null, taxHalalas: null, discountHalalas: null,
       canCommit: false, note: "review",
     });
     render(<PosWorkspace catalog={catalog} />);
+    await user.click(screen.getByRole("button", { name: "HungerStation" }));
     await user.type(screen.getByRole("searchbox", { name: "ابحث عن صنف" }), "مياه");
-    await user.click(screen.getByRole("button", { name: /مياه/ }));
-    expect(screen.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "مراجعة الأسعار من السيرفر" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/الإجمالي المبدئي/);
-    expect(screen.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" })).toBeDisabled();
+    await user.click(within(screen.getByRole("region", { name: "الكتالوج التجريبي" })).getByRole("button", { name: /مياه/ }));
+    expect(await screen.findByText(/الإجمالي المبدئي/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "سجّل طلب HungerStation" })).toBeDisabled();
   });
 
-  it("clears checkout-open intent when the quote disappears after a new menu publish", async () => {
+  it("keeps the payment dialog closed after a new menu publish and reprice", async () => {
     const user = userEvent.setup();
-    const initialQuote = {
-      revision: 1, currency: "SAR" as const, channel: "restaurant",
-      lines: [{ productId: "water", name: "مياه", variantId: "bottle",
-        variantLabel: "عبوة", quantity: 1, basePriceHalalas: 300, addons: [],
-        unitPriceHalalas: 300, lineTotalHalalas: 300 }],
-      itemCount: 1, provisionalSubtotalHalalas: 300,
-      finalPayableHalalas: null, taxHalalas: null, discountHalalas: null,
-      canCommit: false as const, note: "معاينة فقط",
-    };
-    vi.mocked(fetchPosQuote)
-      .mockResolvedValueOnce(initialQuote)
-      .mockResolvedValueOnce({
-        ...initialQuote, revision: 2, provisionalSubtotalHalalas: 450,
-        lines: [{ ...initialQuote.lines[0], basePriceHalalas: 450,
-          unitPriceHalalas: 450, lineTotalHalalas: 450 }],
-      });
     const view = render(<PosWorkspace catalog={catalog} />);
     await user.type(screen.getByRole("searchbox", { name: "ابحث عن صنف" }), "مياه");
     await user.click(screen.getByRole("button", { name: /مياه/ }));
-    await user.click(screen.getByRole("button", { name: "مراجعة الأسعار من السيرفر" }));
-    expect(await screen.findByRole("region", { name: "نتيجة تسعير السيرفر" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" })).toBeDisabled();
-
     view.rerender(<PosWorkspace catalog={{
       ...catalog, revision: 2,
       products: catalog.products.map((item) => item.id === "water" ? {
@@ -206,13 +163,21 @@ describe("POS preview workspace", () => {
       } : item),
     }} />);
     const reprice = within(screen.getByRole("status", { name: "مراجعة اختلاف أسعار المنيو" }));
-    expect(screen.queryByRole("dialog", { name: /مراجعة الطلب وتأكيد الفاتورة/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "تحصيل المبلغ" })).toBeDisabled();
     await user.click(reprice.getByRole("button", { name: "تأكيد الأسعار الجديدة" }));
-    await user.click(screen.getByRole("button", { name: "مراجعة الأسعار من السيرفر" }));
-    expect(await screen.findByRole("region", { name: "نتيجة تسعير السيرفر" })).toHaveTextContent("4.50");
-    // The old open=true state must never restore the modal after re-quoting.
-    expect(screen.queryByRole("dialog", { name: /مراجعة الطلب وتأكيد الفاتورة/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" })).toBeDisabled();
+    expect(screen.queryByRole("dialog", { name: /مراجعة الطلب/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "السلة التجريبية" })).toHaveTextContent("4.50");
+  });
+
+  it("never shows a client-computed total before the server confirms it", async () => {
+    const user = userEvent.setup();
+    render(<PosWorkspace catalog={catalog} />);
+    expect(screen.getByTestId("pos-total")).toHaveTextContent("—");
+    await user.type(screen.getByRole("searchbox", { name: "ابحث عن صنف" }), "مياه");
+    await user.click(screen.getByRole("button", { name: /مياه/ }));
+    // Line preview may show 3.00, but الإجمالي waits for the server quote.
+    expect(screen.getByTestId("pos-total")).toHaveTextContent("—");
+    expect(screen.getByTestId("pos-total")).not.toHaveTextContent(/\d/);
   });
 
   it("prompts with unavailable item names and never deletes without consent", async () => {
@@ -241,15 +206,15 @@ describe("POS preview workspace", () => {
 
   it("shows the exact stale server quote conflict instead of a generic outage", async () => {
     const user = userEvent.setup();
-    vi.mocked(fetchPosQuote).mockRejectedValueOnce({
+    vi.mocked(fetchPosQuote).mockReset();
+    vi.mocked(fetchPosQuote).mockRejectedValue({
       response: { status: 409, data: { error: { code: "POS_CATALOG_CONFLICT" } } },
     });
     render(<PosWorkspace catalog={catalog} />);
+    await user.click(screen.getByRole("button", { name: "Keeta" }));
     await user.type(screen.getByRole("searchbox"), "مياه");
     await user.click(within(screen.getByRole("region", { name: "الكتالوج التجريبي" })).getByRole("button", { name: /مياه/ }));
-    await user.click(screen.getByRole("button", { name: "مراجعة الأسعار من السيرفر" }));
     expect(await screen.findByText(/تم نشر منيو أحدث/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "الدفع غير متاح في المعاينة" })).not.toBeInTheDocument();
   });
 
   it("uses manager-configured channels without a frontend code change", async () => {
@@ -345,7 +310,7 @@ describe("POS preview workspace", () => {
     }} />);
     const review = within(screen.getByRole("status", { name: "مراجعة اختلاف أسعار المنيو" }));
     expect(review.getByRole("button", { name: "تأكيد الأسعار الجديدة" })).toBeDisabled();
-    await user.click(review.getByRole("button", { name: "حذف الصنف غير المتاح" }));
+    await user.click(review.getByRole("button", { name: "احذف الصنف غير المتاح" }));
     expect(screen.getByText("اختر صنفًا لتجربة إضافته إلى السلة.")).toBeInTheDocument();
   });
 
@@ -367,7 +332,7 @@ describe("POS preview workspace", () => {
     };
     rerender(<PosWorkspace catalog={updated} />);
     const review = within(screen.getByRole("status", { name: "مراجعة اختلاف أسعار المنيو" }));
-    expect(review.getByText(/السلة محفوظة للمراجعة/)).toBeInTheDocument();
+    expect(review.getByText(/راجع أسعار الطلب الحالي/)).toBeInTheDocument();
     const itemReprice = review.getAllByText(/الجديد:/).find((node) => node.textContent?.includes("القديم:"));
     expect(itemReprice).toHaveTextContent(/3\.00/);
     expect(itemReprice).toHaveTextContent(/4\.50/);
@@ -387,15 +352,15 @@ describe("POS preview workspace", () => {
     expect(screen.getAllByRole("searchbox", { name: "ابحث عن صنف" })).toHaveLength(1);
     const cart = screen.getByRole("complementary", { name: "السلة التجريبية" });
     expect(within(cart).getByText("سلة المطعم")).toBeInTheDocument();
-    const footerAction = within(cart).getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" });
-    expect(footerAction).toHaveClass("min-h-14");
+    const footerAction = within(cart).getByRole("button", { name: "تحصيل المبلغ" });
+    expect(footerAction).toHaveClass("h-16");
     expect(within(cart).queryByRole("button", { name: "الدفع غير متاح في المعاينة" }))
       .not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Keeta" }));
     expect(within(cart).getByText("سلة Keeta")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "نوع طلب المطعم" })).not.toBeInTheDocument();
     expect(within(cart).getByRole("textbox", { name: "الرقم الخارجي لطلب التطبيق" })).toBeInTheDocument();
-    expect(footerAction).toBeDisabled();
+    expect(within(cart).getByRole("button", { name: "سجّل طلب Keeta" })).toBeDisabled();
   });
 
   it("merges quick-add duplicate items and edits quantity from the cart", async () => {
@@ -445,7 +410,7 @@ describe("POS preview workspace", () => {
     await user.click(cart.getByRole("button", { name: "احذف مياه عبوة" }));
     expect(cart.queryByRole("listitem")).not.toBeInTheDocument();
     await user.click(cart.getByRole("button", { name: "تراجع عن الحذف" }));
-    expect(cart.getByRole("listitem")).toHaveTextContent("مياه عبوة");
+    expect(cart.getByRole("listitem")).toHaveTextContent(/مياه.*عبوة/);
     vi.useFakeTimers();
     try {
       fireEvent.click(cart.getByRole("button", { name: "احذف مياه عبوة" }));
@@ -476,7 +441,7 @@ describe("POS preview workspace", () => {
     };
     render(<PosWorkspace catalog={newer} operatorId="operator-a" />);
     const review = within(screen.getByRole("status", { name: "مراجعة اختلاف أسعار المنيو" }));
-    expect(review.getByText(/السلة محفوظة للمراجعة/)).toBeInTheDocument();
+    expect(review.getByText(/راجع أسعار الطلب الحالي/)).toBeInTheDocument();
     expect(review.getAllByText(/الجديد:/).find((node) => node.textContent?.includes("القديم:"))).toHaveTextContent("4.50");
     expect(within(screen.getByRole("region", { name: "الكتالوج التجريبي" }))
       .getByRole("button", { name: /مياه/ })).toBeDisabled();
@@ -569,12 +534,10 @@ describe("POS preview workspace", () => {
     await user.type(screen.getByRole("searchbox", { name: "ابحث عن صنف" }), "مياه");
     await user.click(within(screen.getByRole("region", { name: "الكتالوج التجريبي" }))
       .getByRole("button", { name: /مياه/ }));
-    const quote = within(await screen.findByRole("region", { name: "نتيجة تسعير السيرفر" }));
-    expect(quote.getByText(/4\.00/)).toBeInTheDocument();
-    expect(fetchPosQuote).toHaveBeenCalledWith({
+    await waitFor(() => expect(fetchPosQuote).toHaveBeenCalledWith({
       revision: 1, channel: "hungerstation",
       items: [{ productId: "water", variantId: "bottle", quantity: 1, addonIds: [] }],
-    });
+    }));
     const payment = within(screen.getByRole("group", { name: "حالة دفع طلب التطبيق" }));
     expect(payment.getByRole("button", { name: "مدفوع" })).toHaveClass("border-primary");
     expect(payment.getByRole("button", { name: "كاش" })).not.toHaveClass("border-primary");
