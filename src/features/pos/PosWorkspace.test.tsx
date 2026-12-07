@@ -169,6 +169,17 @@ describe("POS preview workspace", () => {
     expect(screen.getByRole("complementary", { name: "السلة التجريبية" })).toHaveTextContent("4.50");
   });
 
+  it("never shows a client-computed total before the server confirms it", async () => {
+    const user = userEvent.setup();
+    render(<PosWorkspace catalog={catalog} />);
+    expect(screen.getByTestId("pos-total")).toHaveTextContent("—");
+    await user.type(screen.getByRole("searchbox", { name: "ابحث عن صنف" }), "مياه");
+    await user.click(screen.getByRole("button", { name: /مياه/ }));
+    // Line preview may show 3.00, but الإجمالي waits for the server quote.
+    expect(screen.getByTestId("pos-total")).toHaveTextContent("—");
+    expect(screen.getByTestId("pos-total")).not.toHaveTextContent(/\d/);
+  });
+
   it("prompts with unavailable item names and never deletes without consent", async () => {
     const user = userEvent.setup();
     render(<PosWorkspace catalog={catalog} />);

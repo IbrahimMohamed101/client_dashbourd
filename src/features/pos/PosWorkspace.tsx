@@ -31,6 +31,7 @@ import { PosDiscountEditor } from "./PosDiscountEditor";
 import { readAutoPrint } from "./posPrintSettings";
 import { computeBestSellers, rememberIssuedSale, useRecentInvoices } from "./posBestSellers";
 import { setPosPaymentOpen } from "./posCatalogRefresh";
+import { financeQuoteErrorMessage } from "./posQuoteErrors";
 import { toPosDiscount, type PosDiscountInput } from "./posDiscountMath";
 import { fetchFinancialQuote, type PosFinanceQuote, type PosFinanceQuoteRequest, type PosInvoice } from "./financialApi";
 import { validateFinancialQuote } from "./financialReview";
@@ -440,9 +441,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
           if (!active) return;
           const error = parseApiError(cause);
           setFinanceReview(null);
-          setFinanceFailure({
-            key, message: error.message ?? (isTaxInvoice ? "تعذر احتساب الفاتورة من السيرفر." : "تعذر احتساب الفاتورة من سيرفر Staging."),
-          });
+          setFinanceFailure({ key, message: financeQuoteErrorMessage(error, isTaxInvoice) });
         }).finally(() => { if (active) setFinanceLoading(false); });
     }, 300);
     return () => { active = false; window.clearTimeout(timer); };
@@ -685,9 +684,8 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
     && !currentFinanceError && !financeValidationError
     && (!verifiedFinanceQuote || financeLoading);
   const canPay = Boolean(verifiedFinanceQuote) && !financeLoading && !invalidDiscount && !staleCart;
-  const shownTotal = serverTotals ? serverTotals.grossHalalas : total;
-  const hasAnyDiscount = invoiceDiscountInput !== null
-    || Object.values(lineDiscountInputs).some((value) => value !== null);
+  // Only the server-confirmed amount is ever shown as الإجمالي.
+  const shownTotal = serverTotals ? serverTotals.grossHalalas : null;
 
   function openCheckout() {
     if (!canPay) return;
@@ -1192,8 +1190,8 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
                 </p>
               </div>
               <strong data-testid="pos-total"
-                className={"text-[2rem] leading-none font-extrabold tabular-nums transition-opacity " + (confirmingPrice && hasAnyDiscount ? "opacity-50" : "")}>
-                {cart.length === 0 || shownTotal === null ? formatPreviewAmount(0) : formatPreviewAmount(shownTotal)}
+                className="text-[2rem] leading-none font-extrabold tabular-nums">
+                {shownTotal === null ? "—" : formatPreviewAmount(shownTotal)}
               </strong>
             </div>
             {restaurantChannel ? (

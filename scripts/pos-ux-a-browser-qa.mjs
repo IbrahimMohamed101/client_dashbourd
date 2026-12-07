@@ -208,7 +208,9 @@ try {
       && entry.items[0]?.quantity === 2); i++) await page.waitForTimeout(200);
     assert.ok(quoteRequests.some((entry) => entry.channel === "keeta" && entry.items[0]?.quantity === 2),
       "App cart quantity must be automatically repriced from server");
-    assert.match(await cart.getByTestId("pos-total").innerText(), /\d+\.00/);
+    // Invoice quote is denied in this suite: الإجمالي must not show an
+    // unconfirmed client-side number.
+    assert.equal((await cart.getByTestId("pos-total").innerText()).trim(), "—");
     const paymentGroup = cart.getByRole("group", { name: "حالة دفع طلب التطبيق" });
     const paid = paymentGroup.getByRole("button", { name: "مدفوع" });
     const cash = paymentGroup.getByRole("button", { name: "كاش" });
