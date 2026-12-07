@@ -2,12 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { fetchPosCatalog, posCatalogKey } from "./catalogApi";
 import { PosOperationsShell } from "./PosOperationsShell";
+import { posCatalogRefetchInterval } from "./posCatalogRefresh";
 
 export function PosSalePage({ documentType }: { documentType?: string }) {
   const query = useQuery({
     queryKey: posCatalogKey,
     queryFn: fetchPosCatalog,
     refetchOnWindowFocus: "always",
+    refetchInterval: posCatalogRefetchInterval,
   });
   if (query.data) return <PosOperationsShell catalog={query.data} documentType={documentType} />;
   return (

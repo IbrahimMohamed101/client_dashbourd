@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Banknote, Check, Loader2, Minus, Plus, Search, ShoppingBasket, Smartphone, Pencil, Tag, Trash2, Undo2, X } from "lucide-react";
+import { Banknote, BellRing, Check, Loader2, Minus, Plus, Search, ShoppingBasket, Smartphone, Pencil, Tag, Trash2, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -30,6 +30,7 @@ import { PosInvoiceReceipt } from "./PosInvoiceReceipt";
 import { PosDiscountEditor } from "./PosDiscountEditor";
 import { readAutoPrint } from "./posPrintSettings";
 import { computeBestSellers, rememberIssuedSale, useRecentInvoices } from "./posBestSellers";
+import { setPosPaymentOpen } from "./posCatalogRefresh";
 import { toPosDiscount, type PosDiscountInput } from "./posDiscountMath";
 import { fetchFinancialQuote, type PosFinanceQuote, type PosFinanceQuoteRequest, type PosInvoice } from "./financialApi";
 import { validateFinancialQuote } from "./financialReview";
@@ -291,6 +292,14 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   const [invoiceDiscountOpen, setInvoiceDiscountOpen] = useState(false);
   const [flashProductId, setFlashProductId] = useState<string | null>(null);
   const [salesSeen, setSalesSeen] = useState(0);
+  // Tell the cashier when a newer menu is published while this screen is
+  // open (adjusting state during render: React's "previous props" pattern).
+  const [seenRevision, setSeenRevision] = useState(catalog.revision);
+  const [menuNotice, setMenuNotice] = useState<number | null>(null);
+  if (catalog.revision !== seenRevision) {
+    setSeenRevision(catalog.revision);
+    if (catalog.revision > seenRevision) setMenuNotice(catalog.revision);
+  }
   const recentInvoices = useRecentInvoices(salesSeen);
   const searchRef = useRef<HTMLInputElement>(null);
   const cartScrollRef = useRef<HTMLDivElement>(null);
@@ -319,6 +328,11 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
       .find((node) => node.dataset.lineId === lastAddedId);
     row?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [lastAddedId, cart]);
+
+  useEffect(() => {
+    setPosPaymentOpen(checkoutOpen);
+    return () => setPosPaymentOpen(false);
+  }, [checkoutOpen]);
 
   useEffect(() => {
     if (!flashProductId) return;
@@ -766,6 +780,20 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
             </Button>
           </div>
         </section>
+      )}
+      {menuNotice !== null && !staleCart && (
+        <div role="status" aria-live="polite"
+          className="flex shrink-0 items-center gap-3 border-b border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100">
+          <BellRing aria-hidden="true" className="size-5 shrink-0" />
+          <p className="flex-1">
+            <b>تم نشر منيو جديد (نسخة {menuNotice}).</b> الأصناف والأسعار اللي قدامك اتحدثت.
+            {cart.length > 0 && " أسعار السلة الحالية اتأكدت على النسخة الجديدة."}
+          </p>
+          <Button type="button" variant="outline" className="min-h-11 shrink-0"
+            onClick={() => setMenuNotice(null)}>
+            تمام
+          </Button>
+        </div>
       )}
       {bestSellers.length > 0 && !searchTerm && (
         <div role="group" aria-label="الأكثر مبيعًا"
