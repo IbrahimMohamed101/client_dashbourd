@@ -176,6 +176,12 @@ try {
       await page.getByRole("button", { name: "حفظ المسودة" }).click();
       await page.getByRole("button", { name: "مراجعة ونشر" }).click();
       await page.getByRole("button", { name: "نشر المنيو" }).click();
+      // Wait for the publish request to land before reading mocked state
+      // (same polling as the HungerStation publish check above).
+      for (let wait = 0; wait < 50
+        && !state.published.products.some((item) => item.name === "نسخة من دجاج بالزبدة"); wait += 1) {
+        await page.waitForTimeout(100);
+      }
       const duplicated = state.published.products.find((item) => item.name === "نسخة من دجاج بالزبدة");
       assert.ok(duplicated && duplicated.active === false, "Copied item must be hidden until explicitly enabled");
       assert.deepEqual(duplicated.allowedAddonIds, []);
