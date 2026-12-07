@@ -19,7 +19,7 @@ export function PosCheckoutReview({
   externalPaymentStatus: "paid" | "cash";
   onClose: () => void;
 }) {
-  const [restaurantTender, setRestaurantTender] = useState<"cash" | "network">("cash");
+  const [restaurantTender, setRestaurantTender] = useState<"cash" | "network" | null>(null);
   const restaurant = quote.channel === "restaurant";
   const isTaxInvoice = documentType === "SIMPLIFIED_TAX_INVOICE";
   const serviceNames = { "dine-in": "محلي", takeaway: "سفري", delivery: "توصيل" };

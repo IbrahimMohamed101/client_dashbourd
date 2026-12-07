@@ -72,7 +72,7 @@ describe("POS preview workspace", () => {
     expect(cart.getByRole("listitem")).toHaveTextContent("37.00");
     expect(screen.getByRole("button", { name: "المطعم" })).toHaveAttribute("aria-pressed", "true");
     expect(cart.queryByRole("button", { name: "الدفع غير متاح في المعاينة" })).not.toBeInTheDocument();
-    expect(cart.getByRole("button", { name: "دفع كاش" })).toBeInTheDocument();
+    expect(cart.getByRole("button", { name: "تحصيل المبلغ" })).toBeInTheDocument();
   });
 
   it("shows all items immediately and updates product cards for channel and category", async () => {
@@ -122,8 +122,8 @@ describe("POS preview workspace", () => {
     await user.click(screen.getByRole("button", { name: /مياه/ }));
     expect(screen.queryByRole("button", { name: "مراجعة الأسعار من السيرفر" })).not.toBeInTheDocument();
     // Without a verified server invoice quote, payment stays locked.
-    expect(screen.getByRole("button", { name: "دفع كاش" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "دفع شبكة" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "تحصيل المبلغ" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /دفع كاش|دفع شبكة/ })).not.toBeInTheDocument();
     expect(fetchPosQuote).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog", { name: /مراجعة الطلب/ })).not.toBeInTheDocument();
   });
@@ -163,7 +163,7 @@ describe("POS preview workspace", () => {
       } : item),
     }} />);
     const reprice = within(screen.getByRole("status", { name: "مراجعة اختلاف أسعار المنيو" }));
-    expect(screen.getByRole("button", { name: "دفع كاش" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "تحصيل المبلغ" })).toBeDisabled();
     await user.click(reprice.getByRole("button", { name: "تأكيد الأسعار الجديدة" }));
     expect(screen.queryByRole("dialog", { name: /مراجعة الطلب/ })).not.toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "السلة التجريبية" })).toHaveTextContent("4.50");
@@ -341,7 +341,7 @@ describe("POS preview workspace", () => {
     expect(screen.getAllByRole("searchbox", { name: "ابحث عن صنف" })).toHaveLength(1);
     const cart = screen.getByRole("complementary", { name: "السلة التجريبية" });
     expect(within(cart).getByText("سلة المطعم")).toBeInTheDocument();
-    const footerAction = within(cart).getByRole("button", { name: "دفع كاش" });
+    const footerAction = within(cart).getByRole("button", { name: "تحصيل المبلغ" });
     expect(footerAction).toHaveClass("h-16");
     expect(within(cart).queryByRole("button", { name: "الدفع غير متاح في المعاينة" }))
       .not.toBeInTheDocument();

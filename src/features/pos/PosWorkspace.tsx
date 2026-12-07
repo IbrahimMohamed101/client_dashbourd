@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Banknote, Check, CreditCard, Loader2, Minus, Plus, Search, ShoppingBasket, Smartphone, Pencil, Tag, Trash2, Undo2, X } from "lucide-react";
+import { Banknote, Check, Loader2, Minus, Plus, Search, ShoppingBasket, Smartphone, Pencil, Tag, Trash2, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -283,7 +283,6 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   const [financeFailure, setFinanceFailure] = useState<{ key: string; message: string } | null>(null);
   const [financeLoading, setFinanceLoading] = useState(false);
   const [issuedInvoice, setIssuedInvoice] = useState<PosInvoice | null>(null);
-  const [checkoutMethod, setCheckoutMethod] = useState<"cash" | "network">("cash");
   const [openDiscounts, setOpenDiscounts] = useState<Record<string, boolean>>({});
   const [invoiceDiscountOpen, setInvoiceDiscountOpen] = useState(false);
   const [flashProductId, setFlashProductId] = useState<string | null>(null);
@@ -669,9 +668,8 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   const hasAnyDiscount = invoiceDiscountInput !== null
     || Object.values(lineDiscountInputs).some((value) => value !== null);
 
-  function openCheckout(method: "cash" | "network") {
+  function openCheckout() {
     if (!canPay) return;
-    setCheckoutMethod(method);
     setCheckoutOpen(true);
   }
 
@@ -762,7 +760,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
           </div>
         </section>
       )}
-      <div className="grid min-h-0 flex-1 gap-2 overflow-hidden p-2 md:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
+      <div className="grid min-h-0 flex-1 gap-2 overflow-hidden p-2 md:grid-cols-[minmax(0,1fr)_minmax(22.5rem,25rem)]">
         <section
           aria-label={isTaxInvoice ? "كتالوج نقطة البيع" : "الكتالوج التجريبي"}
           className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border bg-card"
@@ -1108,7 +1106,13 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
               </p>
             )}
           </div>
-          <div className="grid shrink-0 gap-2 border-t bg-card p-3">
+          <section aria-label={verifiedFinanceQuote ? "تسعير الفاتورة النهائي" : undefined}
+            className="grid shrink-0 gap-2 border-t bg-card p-3">
+            {verifiedFinanceQuote && (
+              <h3 className="sr-only">
+                {isTaxInvoice ? "تسعير السيرفر" : "تسعير سيرفر Staging"} · المنيو {verifiedFinanceQuote.revision}
+              </h3>
+            )}
             {serverTotals && serverTotals.totalDiscountHalalas > 0 && (
               <div className="flex justify-between gap-2 text-sm tabular-nums">
                 <span>قبل الخصم</span>
@@ -1137,25 +1141,18 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
               </strong>
             </div>
             {restaurantChannel ? (
-              <div className="grid grid-cols-2 gap-2">
-                <Button type="button" className="h-16 gap-2 text-lg font-bold"
-                  disabled={!canPay} onClick={() => openCheckout("cash")}>
-                  <Banknote aria-hidden="true" className="size-6" /> دفع كاش
-                </Button>
-                <Button type="button" variant="secondary"
-                  className="h-16 gap-2 border-2 border-primary text-lg font-bold"
-                  disabled={!canPay} onClick={() => openCheckout("network")}>
-                  <CreditCard aria-hidden="true" className="size-6" /> دفع شبكة
-                </Button>
-              </div>
+              <Button type="button" className="h-16 w-full gap-2 text-lg font-bold"
+                disabled={!canPay} onClick={openCheckout}>
+                <Banknote aria-hidden="true" className="size-6" /> تحصيل المبلغ
+              </Button>
             ) : (
               <Button type="button" className="h-16 w-full gap-2 text-lg font-bold"
                 style={canPay ? channelAccentStyle(channel) : undefined}
-                disabled={!canPay} onClick={() => openCheckout("cash")}>
+                disabled={!canPay} onClick={openCheckout}>
                 <Smartphone aria-hidden="true" className="size-6" /> سجّل طلب {channelLabel}
               </Button>
             )}
-          </div>
+          </section>
         </aside>
       </div>
       {checkoutOpen && verifiedFinanceQuote && (
@@ -1164,7 +1161,6 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
           request={financeRequest}
           channelName={channels.find(item => item.id === channel)?.label ?? channel}
           documentType={documentType}
-          initialMethod={checkoutMethod}
           externalOrderNumber={externalOrderNumber}
           externalPaymentStatus={appPaymentStatus}
           operatorId={operatorId}

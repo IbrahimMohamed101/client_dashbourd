@@ -17,14 +17,13 @@ import {
 } from "./financialApi";
 
 export function PosFinancialCheckout({
-  quote, request, channelName, documentType, initialMethod = "cash",
+  quote, request, channelName, documentType,
   externalOrderNumber, externalPaymentStatus, operatorId, onClose, onSale,
 }: {
   quote: PosFinanceQuote;
   request: PosFinanceQuoteRequest;
   channelName: string;
   documentType?: string;
-  initialMethod?: "cash" | "network";
   externalOrderNumber: string;
   externalPaymentStatus: "paid" | "cash";
   operatorId?: string | null;
@@ -32,9 +31,11 @@ export function PosFinancialCheckout({
   onSale: (invoice: PosInvoice) => void;
 }) {
   const queryClient = useQueryClient();
-  const [method, setMethod] = useState<"cash" | "network">(initialMethod);
-  const [receivedText, setReceivedText] = useState(
-    (quote.totals.grossHalalas / 100).toFixed(2));
+    // No default tender: the cashier must pick cash or network explicitly, and
+  // cash has no pre-filled amount. A default is how a network sale ends up
+  // recorded as cash.
+  const [method, setMethod] = useState<"cash" | "network" | null>(null);
+  const [receivedText, setReceivedText] = useState("");
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
   const [menuConflict, setMenuConflict] = useState(false);
@@ -46,7 +47,8 @@ export function PosFinancialCheckout({
   const isTaxInvoice = documentType === "SIMPLIFIED_TAX_INVOICE";
   const received = parseHalalas(receivedText);
   const allowedCash = received !== null && received >= quote.totals.grossHalalas;
-  const allowed = !busy && (!restaurant || method === "network" || allowedCash);
+  const allowed = !busy && (!restaurant || method === "network"
+    || (method === "cash" && allowedCash));
   const storageKey = operatorId && /^[a-zA-Z0-9_-]{1,128}$/.test(operatorId)
     ? "basicdiet:pos:pending-sale:v1:" + operatorId : null;
 
@@ -122,6 +124,7 @@ export function PosFinancialCheckout({
   }
   async function confirm() {
     if (!allowed || inFlight.current || menuConflict) return;
+    if (restaurant && method === null) return;
     const body: PosSaleIntent = restaurant ? {
       ...request,
       tender: method === "cash"
@@ -201,6 +204,7 @@ export function PosFinancialCheckout({
   const confirmLabel = busy ? "جاري إصدار الفاتورة…" : locked
     ? "إعادة المحاولة"
     : !restaurant ? `سجّل الطلب على ${channelName}`
+      : method === null ? "اختار كاش أو شبكة أولًا"
       : method === "cash" ? `تأكيد استلام الكاش · ${formatPreviewAmount(due)}`
         : `تأكيد الدفع بالشبكة · ${formatPreviewAmount(due)}`;
 
@@ -219,20 +223,24 @@ export function PosFinancialCheckout({
         </DialogHeader>
         <form id="pos-pay-form" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain text-sm"
           onSubmit={event => { event.preventDefault(); void confirm(); }}>
+          <p role="status" className="text-xs text-muted-foreground">
+            {isTaxInvoice ? "فاتورة ضريبية مبسطة — يتم إصدارها برقم تسلسلي ورمز QR" : "فاتورة تجريبية — غير ضريبية — لا يوجد ربط بجهاز دفع أو Moyasar أو ZATCA."}
+          </p>
           <div className="flex items-end justify-between rounded-xl bg-primary/10 p-4">
             <span className="text-base font-bold">المطلوب</span>
             <strong className="text-4xl leading-none font-extrabold tabular-nums">{formatPreviewAmount(due)}</strong>
           </div>
           {restaurant ? (
             <fieldset className="space-y-3">
-              <legend className="sr-only">{isTaxInvoice ? "وسيلة الدفع" : "وسيلة الدفع (تسجيل Staging فقط)"}</legend>
+              <legend className="mb-2 font-semibold">طريقة الدفع <span className="font-normal text-muted-foreground">— لازم تختار</span></legend>
+              <span className="sr-only">{isTaxInvoice ? "وسيلة الدفع" : "وسيلة الدفع (تسجيل Staging فقط)"}</span>
               <div className="grid grid-cols-2 gap-2">
                 {([["cash", "كاش", Banknote], ["network", "شبكة", CreditCard]] as const).map(([id, label, Icon]) => (
                   <Button key={id} type="button" variant={method === id ? "secondary" : "outline"}
                     className={"h-14 gap-2 border-2 text-base " + (method === id
                       ? "border-primary bg-primary/10 font-bold text-foreground" : "border-border")}
                     aria-pressed={method === id} aria-label={label} disabled={busy || locked}
-                    onClick={() => { setMethod(id); if (id === "network") confirmRef.current?.focus(); }}>
+                    onClick={() => { setMethod(id); if (id === "network") window.setTimeout(() => confirmRef.current?.focus(), 0); }}>
                     {method === id ? <Check aria-hidden="true" className="size-5 text-primary" />
                       : <Icon aria-hidden="true" className="size-5" />}
                     {label}
@@ -257,7 +265,9 @@ export function PosFinancialCheckout({
                       </Button>
                     ))}
                   </div>
-                  {!allowedCash ? (
+                  {receivedText.trim() === "" ? (
+                    <span className="text-muted-foreground">اكتب المبلغ اللي استلمته أو اختار مبلغ من فوق.</span>
+                  ) : !allowedCash ? (
                     <span role="alert" className="text-destructive">
                       المبلغ المستلم أقل من المطلوب.
                     </span>
@@ -283,9 +293,8 @@ export function PosFinancialCheckout({
             </summary>
             <section aria-label={isTaxInvoice ? "مراجعة الفاتورة النهائية" : "مراجعة الفاتورة النهائية التجريبية"}
               className="space-y-3 border-t p-3">
-              <p role="status" className="text-xs text-muted-foreground">
-                {isTaxInvoice ? "فاتورة ضريبية مبسطة — يتم إصدارها برقم تسلسلي ورمز QR" : "فاتورة تجريبية — غير ضريبية — لا يوجد ربط بجهاز دفع أو Moyasar أو ZATCA."}
-                {" · "}{isTaxInvoice ? `الأسعار والضريبة والخصومات من السيرفر، نسخة المنيو ${quote.revision}.` : `الأسعار الشاملة والضريبة والخصومات من سيرفر Staging، نسخة المنيو ${quote.revision}.`}
+              <p className="text-xs text-muted-foreground">
+                {isTaxInvoice ? `الأسعار والضريبة والخصومات من السيرفر، نسخة المنيو ${quote.revision}.` : `الأسعار الشاملة والضريبة والخصومات من سيرفر Staging، نسخة المنيو ${quote.revision}.`}
               </p>
               <table className="w-full table-fixed text-xs sm:text-sm">
                 <thead><tr className="text-muted-foreground">
