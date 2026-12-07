@@ -87,6 +87,26 @@ describe("POS operations dashboard Staging shell", () => {
       .toHaveAttribute("href", "/pos/menu");
   });
 
+  it("persists the auto-print setting on this device", async () => {
+    window.localStorage.clear();
+    const user = userEvent.setup();
+    const first = render(<PosOperationsShell catalog={catalog} />);
+    await user.click(screen.getByRole("button", { name: "أقسام نقطة البيع" }));
+    await user.click(screen.getByRole("menuitem", { name: "الإعدادات" }));
+    const toggle = screen.getByRole("checkbox", { name: "الطباعة التلقائية" });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "حفظ الإعدادات" })).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(window.localStorage.getItem("basicdiet:pos:auto-print:v1")).toBe("1");
+    first.unmount();
+    render(<PosOperationsShell catalog={catalog} />);
+    await user.click(screen.getByRole("button", { name: "أقسام نقطة البيع" }));
+    await user.click(screen.getByRole("menuitem", { name: "الإعدادات" }));
+    expect(screen.getByRole("checkbox", { name: "الطباعة التلقائية" })).toBeChecked();
+    window.localStorage.clear();
+  });
+
   it("uses the published catalog for overview numbers and no fabricated sales", async () => {
     const user = userEvent.setup();
     render(<PosOperationsShell catalog={catalog} />);

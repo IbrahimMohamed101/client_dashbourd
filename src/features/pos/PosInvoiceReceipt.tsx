@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, Plus, Printer } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -21,13 +22,22 @@ const fallbackSeller: PosSeller = {
 };
 function amount(halalas: number) { return formatPreviewAmount(halalas); }
 
-export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIssued = false }: {
+export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIssued = false, autoPrint = false }: {
   doc: Document;
   onClose: () => void;
   onRefund?: () => void;
   channels?: readonly PosChannel[];
   justIssued?: boolean;
+  autoPrint?: boolean;
 }) {
+  // Print once per issued document, after the dialog has painted. The effect
+  // only re-runs when the document changes; cleanup cancels a pending print
+  // (also keeps React StrictMode's double-invoke to a single print).
+  useEffect(() => {
+    if (!autoPrint || !justIssued) return;
+    const timer = window.setTimeout(() => window.print(), 250);
+    return () => window.clearTimeout(timer);
+  }, [autoPrint, justIssued, doc._id]);
   const credit = "invoiceNumber" in doc;
   const staging = doc.documentType === "STAGING_TEST_NON_TAX" ||
     doc.documentKind === "STAGING_TEST_NON_TAX" ||
@@ -142,11 +152,12 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
     </Dialog>
   );
 }
-export function PosInvoiceReceipt({ invoice, onClose, onRefund, channels, justIssued }: {
+export function PosInvoiceReceipt({ invoice, onClose, onRefund, channels, justIssued, autoPrint }: {
   invoice: PosInvoice; onClose: () => void; onRefund?: () => void;
-  channels?: readonly PosChannel[]; justIssued?: boolean;
+  channels?: readonly PosChannel[]; justIssued?: boolean; autoPrint?: boolean;
 }) {
-  return <PosTaxDocumentReceipt doc={invoice} onClose={onClose} onRefund={onRefund} channels={channels} justIssued={justIssued} />;
+  return <PosTaxDocumentReceipt doc={invoice} onClose={onClose} onRefund={onRefund} channels={channels}
+    justIssued={justIssued} autoPrint={autoPrint} />;
 }
 export function PosCreditNoteReceipt({ refund, onClose }: {
   refund: PosRefund; onClose: () => void;

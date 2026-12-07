@@ -28,6 +28,7 @@ import { validatePosCheckoutReview } from "./checkoutReview";
 import { PosFinancialCheckout } from "./PosFinancialCheckout";
 import { PosInvoiceReceipt } from "./PosInvoiceReceipt";
 import { PosDiscountEditor } from "./PosDiscountEditor";
+import { readAutoPrint } from "./posPrintSettings";
 import { toPosDiscount, type PosDiscountInput } from "./posDiscountMath";
 import { fetchFinancialQuote, type PosFinanceQuote, type PosFinanceQuoteRequest, type PosInvoice } from "./financialApi";
 import { validateFinancialQuote } from "./financialReview";
@@ -282,7 +283,9 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   const [financeReview, setFinanceReview] = useState<{ key: string; data: PosFinanceQuote } | null>(null);
   const [financeFailure, setFinanceFailure] = useState<{ key: string; message: string } | null>(null);
   const [financeLoading, setFinanceLoading] = useState(false);
-  const [issuedInvoice, setIssuedInvoice] = useState<PosInvoice | null>(null);
+  // autoPrint is read when the sale is issued, so a settings change applies
+  // to the next sale without reloading the cashier.
+  const [issuedInvoice, setIssuedInvoice] = useState<(PosInvoice & { autoPrint: boolean }) | null>(null);
   const [openDiscounts, setOpenDiscounts] = useState<Record<string, boolean>>({});
   const [invoiceDiscountOpen, setInvoiceDiscountOpen] = useState(false);
   const [flashProductId, setFlashProductId] = useState<string | null>(null);
@@ -1167,7 +1170,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
           onClose={() => setCheckoutOpen(false)}
           onSale={invoice => {
             setCheckoutOpen(false);
-            setIssuedInvoice(invoice);
+            setIssuedInvoice({ ...invoice, autoPrint: readAutoPrint() });
             setCart([]);
             setCartRevision(catalog.revision);
             setUndoState(null);
@@ -1187,6 +1190,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
         />
       )}
       {issuedInvoice && <PosInvoiceReceipt invoice={issuedInvoice} channels={catalog.channels} justIssued
+        autoPrint={issuedInvoice.autoPrint}
         onClose={() => { setIssuedInvoice(null); window.setTimeout(() => searchRef.current?.focus(), 0); }} />}
       {product && !staleCart && (
         <ProductOptions

@@ -23,6 +23,7 @@ import { channels as defaultChannels } from "./previewCatalog";
 import type { PublishedPosCatalog } from "./catalogApi";
 import { PosWorkspace } from "./PosWorkspace";
 import { PosInvoiceHistory } from "./PosInvoiceHistory";
+import { readAutoPrint, writeAutoPrint } from "./posPrintSettings";
 
 type View = "sale" | "overview" | "orders" | "subscriptions" | "closing" | "settings";
 
@@ -207,23 +208,38 @@ function ClosingView({ isTaxInvoice }: { isTaxInvoice: boolean }) {
 }
 
 function SettingsView() {
-  const [autoPrint, setAutoPrint] = useState(false);
+  const [autoPrint, setAutoPrint] = useState(readAutoPrint);
+  const [saveFailed, setSaveFailed] = useState(false);
   return (
     <section aria-label="إعدادات نقطة البيع" className="space-y-5">
-      <PageHeader title="إعدادات الكاشير" description="إعدادات العرض فقط؛ الحفظ وتعديل ضوابط المالية يحتاجان API وصلاحيات المدير." />
+      <PageHeader title="إعدادات الكاشير" description="إعدادات الجهاز ده فقط. ضوابط المالية مصدرها السيرفر." />
       <div className="rounded-xl border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-          <div><h3 className="font-bold">الطباعة التلقائية</h3><p className="text-sm text-muted-foreground">طباعة فاتورة بعد اعتماد الطلب من الخادم</p></div>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={autoPrint} onChange={(event) => setAutoPrint(event.target.checked)} aria-label="الطباعة التلقائية" className="size-5 accent-primary" />
-            <span className="text-sm">تفعيل المعاينة</span>
+          <div>
+            <h3 className="font-bold">الطباعة التلقائية</h3>
+            <p className="text-sm text-muted-foreground">تفتح نافذة الطباعة لوحدها بعد ما الفاتورة تتصدر من السيرفر. بتتحفظ على الجهاز ده بس.</p>
+          </div>
+          <label className="flex min-h-12 items-center gap-2">
+            <input type="checkbox" checked={autoPrint} aria-label="الطباعة التلقائية"
+              className="size-5 accent-primary"
+              onChange={(event) => {
+                const next = event.target.checked;
+                const saved = writeAutoPrint(next);
+                setSaveFailed(!saved);
+                if (saved) setAutoPrint(next);
+              }} />
+            <span className="text-sm">{autoPrint ? "مفعّلة" : "متوقفة"}</span>
           </label>
         </div>
+        {saveFailed && (
+          <p role="alert" className="mt-3 text-sm text-destructive">
+            المتصفح منع حفظ الإعداد. افتح الكاشير من نافذة عادية (مش خاصة) وجرب تاني.
+          </p>
+        )}
         <p className="mt-4 text-sm text-muted-foreground">
           D-089: لا يوجد سقف خصم للكاشير حاليًا. ضوابط الخصم مصدرها السيرفر فقط،
           ولا توجد إعدادات محلية لتغييرها.
         </p>
-        <Button disabled className="mt-4 min-h-11">حفظ الإعدادات</Button>
       </div>
     </section>
   );
