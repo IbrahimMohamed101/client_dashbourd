@@ -105,14 +105,19 @@ try {
       await serverPricing.waitFor({ timeout: 20000 });
       assert.match(await serverPricing.innerText(), /تسعير السيرفر · المنيو 3/);
       assert.doesNotMatch(await serverPricing.innerText(), /Staging/);
-      await page.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" }).click();
+      await page.getByRole("button", { name: "تحصيل المبلغ" }).click();
       const confirm = page.getByRole("dialog", { name: "مراجعة الطلب وإصدار الفاتورة" });
       await confirm.waitFor();
       assert.match(await confirm.innerText(), /فاتورة ضريبية مبسطة — يتم إصدارها برقم تسلسلي ورمز QR/);
       assert.match(await confirm.innerText(), /وسيلة الدفع/);
       assert.doesNotMatch(await confirm.innerText(), /Staging|تجريبية|غير ضريبية/);
+      // No default tender: locked until the cashier explicitly picks one.
       assert.equal(await confirm.getByRole("button", {
-        name: "تأكيد البيع وإصدار الفاتورة",
+        name: "اختار كاش أو شبكة أولًا",
+      }).isDisabled(), true);
+      await confirm.getByRole("button", { name: "شبكة", exact: true }).click();
+      assert.equal(await confirm.getByRole("button", {
+        name: /^تأكيد الدفع بالشبكة/,
       }).isEnabled(), true);
       const confirmFile = output + "/production-confirm-" + width + ".png";
       await page.screenshot({ path: confirmFile, fullPage: true });

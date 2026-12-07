@@ -279,12 +279,22 @@ try {
       await page.getByRole("region", { name: "الكتالوج التجريبي" })
         .getByRole("button", { name: /مياه/ }).click();
       await page.getByRole("region", { name: "تسعير الفاتورة النهائي" }).waitFor();
-      const finalReview = page.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" });
+      const finalReview = page.getByRole("button", { name: "تحصيل المبلغ" });
       assert.equal(await finalReview.isEnabled(), true, "Validated server quote enables review");
       await finalReview.click();
       const checkout = page.getByRole("dialog", { name: /مراجعة الطلب وتأكيد الفاتورة التجريبية/ });
       await checkout.waitFor();
-      const issue = checkout.getByRole("button", { name: /تأكيد البيع وإصدار الفاتورة التجريبية/ });
+      // No default tender: confirm stays locked until the cashier picks one.
+      const locked = checkout.getByRole("button", { name: "اختار كاش أو شبكة أولًا" });
+      assert.equal(await locked.isDisabled(), true, "Confirm must be locked before choosing cash/network");
+      assert.equal(await checkout.getByRole("button", { name: "كاش", exact: true }).getAttribute("aria-pressed"), "false");
+      assert.equal(await checkout.getByRole("button", { name: "شبكة", exact: true }).getAttribute("aria-pressed"), "false");
+      // Cash has no pre-filled amount: confirm stays locked until one is given.
+      await checkout.getByRole("button", { name: "كاش", exact: true }).click();
+      assert.equal(await checkout.getByRole("textbox", { name: "المبلغ النقدي المستلم" }).inputValue(), "");
+      const issue = checkout.getByRole("button", { name: /^تأكيد استلام الكاش/ });
+      assert.equal(await issue.isDisabled(), true, "Cash confirm must stay locked until an amount is given");
+      await checkout.getByRole("button", { name: "المبلغ بالضبط" }).click();
       const modalBounds = await checkout.boundingBox();
       const issueBounds = await issue.boundingBox();
       assert.ok(modalBounds && issueBounds && issueBounds.y + issueBounds.height <= viewport.height + 1,
@@ -296,7 +306,7 @@ try {
       assert.match(await receipt.innerText(), /تجريبية — Staging/);
       assert.match(await receipt.innerText(), /ضريبة القيمة المضافة/);
       assert.equal(await cart.getByRole("listitem").count(), 0, "Cart clears after saved sale");
-      await receipt.getByRole("button", { name: "إغلاق", exact: true }).click();
+      await receipt.getByRole("button", { name: "طلب جديد" }).click();
       await page.getByRole("button", { name: "أقسام نقطة البيع" }).click();
       await page.getByRole("menuitem", { name: "الطلبات والفواتير" }).click();
       await page.getByRole("button", { name: "عرض / مرتجع" }).click();
@@ -310,17 +320,22 @@ try {
       const register = refundDialog.getByRole("button", { name: "تسجيل المرتجع" });
       assert.equal(await register.isEnabled(), true);
       await register.click();
-      assert.equal(refunds.length, 1, "One refund document for selected invoice");
       await page.getByText(/تم تسجيل الإشعار الدائن STG-R-000001/).waitFor();
+      assert.equal(refunds.length, 1, "One refund document for selected invoice");
       // Browser regression: final catalog 409 is not allowed to lock the
       // cashier even when the cart changes and the page gets reloaded.
+      async function confirmSale(dialog) {
+        const network = dialog.getByRole("button", { name: "شبكة", exact: true });
+        if (await network.getAttribute("aria-pressed") !== "true") await network.click();
+        await dialog.getByRole("button", { name: /^تأكيد الدفع بالشبكة/ }).click();
+      }
       async function startFreshCheckout() {
         await page.evaluate(() => sessionStorage.clear());
         await page.goto(base + "/pos", { waitUntil: "domcontentloaded" });
         await page.getByTestId("pos-sale-viewport").waitFor();
         await page.getByRole("region", { name: "الكتالوج التجريبي" })
           .getByRole("button", { name: /مياه/ }).click();
-        await page.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" }).click();
+        await page.getByRole("button", { name: "تحصيل المبلغ" }).click();
         const dialog = page.getByRole("dialog", {
           name: /مراجعة الطلب وتأكيد الفاتورة التجريبية/,
         });
@@ -329,7 +344,7 @@ try {
       }
       let attemptDialog = await startFreshCheckout();
       nextSaleFault = "reject";
-      await attemptDialog.getByRole("button", { name: /تأكيد البيع/ }).click();
+      await confirmSale(attemptDialog);
       await attemptDialog.getByText(/المنيو اتحدّث/).waitFor();
       assert.equal(await attemptDialog.getByRole("button",
         { name: "إعادة المحاولة", exact: true }).count(), 0);
@@ -338,58 +353,58 @@ try {
         .getByRole("button", { name: /مياه/ }).click();
       await page.reload();
       await page.getByTestId("pos-sale-viewport").waitFor();
-      await page.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" }).click();
+      await page.getByRole("button", { name: "تحصيل المبلغ" }).click();
       attemptDialog = page.getByRole("dialog", {
         name: /مراجعة الطلب وتأكيد الفاتورة التجريبية/,
       });
       const beforeResale = invoices.length;
-      await attemptDialog.getByRole("button", { name: /تأكيد البيع/ }).click();
+      await confirmSale(attemptDialog);
       await page.getByRole("dialog", { name: /فاتورة STG-000001/ }).waitFor();
       assert.equal(invoices.length, beforeResale + 1,
         "409 followed by cart change and reload must allow new sale");
       await page.getByRole("dialog", { name: /فاتورة STG-000001/ })
-        .getByRole("button", { name: "إغلاق", exact: true }).click();
+        .getByRole("button", { name: "طلب جديد" }).click();
 
       // Timeout after committed write: retry with EXACT same key, one invoice.
       attemptDialog = await startFreshCheckout();
       const beforeRetry = invoices.length;
       nextSaleFault = "abort-after";
-      await attemptDialog.getByRole("button", { name: /تأكيد البيع/ }).click();
+      await confirmSale(attemptDialog);
       await attemptDialog.getByRole("button", { name: "إعادة المحاولة" }).waitFor();
       await attemptDialog.getByRole("button", { name: "إعادة المحاولة" }).click();
       await page.getByRole("dialog", { name: /فاتورة STG-000001/ }).waitFor();
       assert.equal(invoices.length, beforeRetry + 1,
         "timeout/retry must replay one invoice, not insert a second");
       await page.getByRole("dialog", { name: /فاتورة STG-000001/ })
-        .getByRole("button", { name: "إغلاق", exact: true }).click();
+        .getByRole("button", { name: "طلب جديد" }).click();
 
       // Timeout after the write: leaving dialog inspects the committed
       // operation and displays its receipt, never issues another sale.
       attemptDialog = await startFreshCheckout();
       const beforeRecover = invoices.length;
       nextSaleFault = "abort-after";
-      await attemptDialog.getByRole("button", { name: /تأكيد البيع/ }).click();
+      await confirmSale(attemptDialog);
       await attemptDialog.getByRole("button", { name: "إلغاء المحاولة" }).waitFor();
       await attemptDialog.getByRole("button", { name: "رجوع للسلة" }).click();
       await page.getByRole("dialog", { name: /فاتورة STG-000001/ }).waitFor();
       assert.equal(invoices.length, beforeRecover + 1,
         "committed operation must show previous receipt, not new sale");
       await page.getByRole("dialog", { name: /فاتورة STG-000001/ })
-        .getByRole("button", { name: "إغلاق", exact: true }).click();
+        .getByRole("button", { name: "طلب جديد" }).click();
 
       // Timeout BEFORE the request reaches the server: unknown 404 may be
       // abandoned only by writing a tombstone; a subsequent sale succeeds.
       attemptDialog = await startFreshCheckout();
       const beforeAbsent = invoices.length;
       nextSaleFault = "abort-before";
-      await attemptDialog.getByRole("button", { name: /تأكيد البيع/ }).click();
+      await confirmSale(attemptDialog);
       await attemptDialog.getByRole("button", { name: "إلغاء المحاولة" }).waitFor();
       await attemptDialog.getByRole("button", { name: "رجوع للسلة" }).click();
-      await page.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" }).click();
+      await page.getByRole("button", { name: "تحصيل المبلغ" }).click();
       attemptDialog = page.getByRole("dialog", {
         name: /مراجعة الطلب وتأكيد الفاتورة التجريبية/,
       });
-      await attemptDialog.getByRole("button", { name: /تأكيد البيع/ }).click();
+      await confirmSale(attemptDialog);
       await page.getByRole("dialog", { name: /فاتورة STG-000001/ }).waitFor();
       assert.equal(invoices.length, beforeAbsent + 1,
         "server-side tombstone permits a NEW safe sale");

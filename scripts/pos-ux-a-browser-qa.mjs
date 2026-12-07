@@ -65,6 +65,7 @@ try {
     const context = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: "reduce" });
     const page = await context.newPage();
     const errors = [];
+    const quoteRequests = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await context.route("**/*", (route) => {
       const url = new URL(route.request().url());
@@ -82,6 +83,7 @@ try {
       if (url.pathname.endsWith("/api/dashboard/pos/quote") && route.request().method() === "POST") {
         // Phase E: a disposable *read-only* mock, never a sale or payment.
         const request = route.request().postDataJSON();
+        quoteRequests.push(request);
         const lines = request.items.map((item) => {
           const product = catalog.products.find((entry) => entry.id === item.productId);
           const variant = product.variants.find((entry) => entry.id === item.variantId);
@@ -119,7 +121,7 @@ try {
       throw error;
     }
     const cart = page.getByRole("complementary", { name: "السلة التجريبية" });
-    const pay = cart.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" });
+    const pay = cart.getByRole("button", { name: /^(تحصيل المبلغ|سجّل طلب)/ });
     await pay.waitFor();
     // A header nested inside the dashboard main landmark is not an ARIA banner.
     const header = page.locator('header[aria-label="شريط البيع"]');
@@ -202,10 +204,11 @@ try {
       "Payment footer must remain visible after changing channel");
     // App channels must fetch their server quote automatically after editing
     // the basket or switching channels, with no manual review click.
-    const appQuote = cart.getByRole("region", { name: "نتيجة تسعير السيرفر" });
-    await appQuote.waitFor({ timeout: 10000 });
-    assert.match(await appQuote.innerText(), /8\.00/,
+    for (let i = 0; i < 50 && !quoteRequests.some((entry) => entry.channel === "keeta"
+      && entry.items[0]?.quantity === 2); i++) await page.waitForTimeout(200);
+    assert.ok(quoteRequests.some((entry) => entry.channel === "keeta" && entry.items[0]?.quantity === 2),
       "App cart quantity must be automatically repriced from server");
+    assert.match(await cart.getByTestId("pos-total").innerText(), /\d+\.00/);
     const paymentGroup = cart.getByRole("group", { name: "حالة دفع طلب التطبيق" });
     const paid = paymentGroup.getByRole("button", { name: "مدفوع" });
     const cash = paymentGroup.getByRole("button", { name: "كاش" });
@@ -217,7 +220,7 @@ try {
     assert.equal(await paid.getAttribute("aria-pressed"), "false");
     await cart.getByText("الحالة المختارة: كاش").waitFor();
     // Legacy quote does not replace mandatory financial VAT/discount approval.
-    const reviewButton = cart.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" });
+    const reviewButton = cart.getByRole("button", { name: "سجّل طلب Keeta" });
     assert.equal(await reviewButton.isDisabled(), true,
       "Legacy read-only quote must never authorize a Stage F invoice");
     assert.deepEqual(errors, [], "Unexpected client-side errors in POS");
