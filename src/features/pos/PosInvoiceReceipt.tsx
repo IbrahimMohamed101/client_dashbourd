@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { CheckCircle2, Plus, Printer } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -20,11 +21,12 @@ const fallbackSeller: PosSeller = {
 };
 function amount(halalas: number) { return formatPreviewAmount(halalas); }
 
-export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels }: {
+export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIssued = false }: {
   doc: Document;
   onClose: () => void;
   onRefund?: () => void;
   channels?: readonly PosChannel[];
+  justIssued?: boolean;
 }) {
   const credit = "invoiceNumber" in doc;
   const staging = doc.documentType === "STAGING_TEST_NON_TAX" ||
@@ -58,6 +60,23 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels }: {
           #pos-printable-receipt table { width: 100%; border-collapse: collapse; }
           #pos-printable-receipt th, #pos-printable-receipt td { border-bottom: 1px solid #aaa; padding: 6px 3px; }
         }`}</style>
+        {justIssued && !credit && (
+          <div role="status" className="flex shrink-0 items-center justify-between gap-3 rounded-xl bg-primary/10 p-4">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 aria-hidden="true" className="size-7 text-primary" />
+              <div>
+                <p className="text-base font-bold">تم البيع بنجاح</p>
+                <p className="text-xs text-muted-foreground">{payment} · {amount(totals.grossHalalas)}</p>
+              </div>
+            </div>
+            {doc.tender.method === "cash" && (doc.tender.changeHalalas ?? 0) > 0 && (
+              <div className="text-left">
+                <p className="text-xs font-semibold">الباقي للعميل</p>
+                <p className="text-2xl font-extrabold tabular-nums">{amount(doc.tender.changeHalalas ?? 0)}</p>
+              </div>
+            )}
+          </div>
+        )}
         <section id="pos-printable-receipt" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-white p-4 text-sm text-black" aria-label="مستند نقطة البيع">
           <div className="text-center">
             <img src="/logo.png" alt="" className="mx-auto mb-2 h-16 w-16 object-contain" />
@@ -110,18 +129,24 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels }: {
         </section>
         <DialogFooter className="shrink-0 border-t pt-3">
           {!credit && onRefund && <Button type="button" variant="outline" onClick={onRefund}>تسجيل مرتجع</Button>}
-          <Button type="button" variant="outline" onClick={() => window.print()}>طباعة</Button>
-          <Button type="button" onClick={onClose}>إغلاق</Button>
+          <Button type="button" variant="outline" className={justIssued ? "min-h-12 gap-2" : undefined} onClick={() => window.print()}>
+            {justIssued && <Printer aria-hidden="true" className="size-4" />}طباعة
+          </Button>
+          {justIssued ? (
+            <Button type="button" autoFocus className="min-h-12 flex-1 gap-2 text-base font-bold" onClick={onClose}>
+              <Plus aria-hidden="true" className="size-5" /> طلب جديد
+            </Button>
+          ) : <Button type="button" onClick={onClose}>إغلاق</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
-export function PosInvoiceReceipt({ invoice, onClose, onRefund, channels }: {
+export function PosInvoiceReceipt({ invoice, onClose, onRefund, channels, justIssued }: {
   invoice: PosInvoice; onClose: () => void; onRefund?: () => void;
-  channels?: readonly PosChannel[];
+  channels?: readonly PosChannel[]; justIssued?: boolean;
 }) {
-  return <PosTaxDocumentReceipt doc={invoice} onClose={onClose} onRefund={onRefund} channels={channels} />;
+  return <PosTaxDocumentReceipt doc={invoice} onClose={onClose} onRefund={onRefund} channels={channels} justIssued={justIssued} />;
 }
 export function PosCreditNoteReceipt({ refund, onClose }: {
   refund: PosRefund; onClose: () => void;

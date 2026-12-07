@@ -79,7 +79,7 @@ describe("POS operations dashboard Staging shell", () => {
     expect(screen.getByRole("navigation", { name: "أقسام نقطة البيع" })).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "ابحث عن صنف" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "الدفع غير متاح في المعاينة" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "مراجعة الطلب قبل الفاتورة" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "دفع كاش" })).toBeInTheDocument();
     expect(screen.getByText("branch-cashier")).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "أقسام نقطة البيع" }));

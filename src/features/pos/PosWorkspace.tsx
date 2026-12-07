@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Check, Minus, Plus, Search, ShoppingBasket, Pencil, Trash2, Undo2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Banknote, Check, CreditCard, Loader2, Minus, Plus, Search, ShoppingBasket, Smartphone, Pencil, Tag, Trash2, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -56,6 +56,21 @@ function defaultVariant(product: Product, channel: Channel): Variant | undefined
 }
 
 
+// Cashiers type fast: treat أ/إ/آ/ا, ة/ه and ى/ي as the same letter, ignore tashkeel.
+function normalizeArabic(value: string) {
+  return value
+    .replace(/[\u064B-\u0652\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .toLowerCase();
+}
+
+// Called only from event handlers; kept outside the component for render purity.
+function undoDeadline() {
+  return Date.now() + 5000;
+}
+
 type UndoState = { previous: CartLine[]; revision: number; channel: string; expiresAt: number; kind?: "channel" | "removal" };
 
 function cartTotal(cart: CartLine[], channel: Channel) {
@@ -111,9 +126,9 @@ function ProductOptions({
           </Button>
         </DialogClose>
         <DialogHeader>
-          <DialogTitle>{product.name}</DialogTitle>
+          <DialogTitle className="text-xl">{product.name}</DialogTitle>
           <DialogDescription>
-            {initial ? "عدّل الحجم والإضافات والكمية ثم احفظ السطر." : product.defaultVariantId ? "الحجم الافتراضي من إعدادات المنيو. راجع الإضافات والكمية." : product.category === "meals" ? "حجم 150 جم افتراضي عند توفر سعره. اختر الإضافات والكمية." : "اختر الحجم والإضافات والكمية."}
+            {initial ? "عدّل الحجم أو الإضافات واحفظ." : "الحجم المختار جاهز — اضغط إضافة أو غيّر الاختيارات."}
           </DialogDescription>
         </DialogHeader>
         <div
@@ -212,7 +227,8 @@ function ProductOptions({
         <DialogFooter>
           <Button
             type="button"
-            className="min-h-12"
+            autoFocus
+            className="min-h-14 w-full text-base font-bold"
             disabled={!variant || amount === null}
             onClick={() => {
               if (variant && amount !== null)
@@ -259,7 +275,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   const [appPaymentStatus, setAppPaymentStatus] = useState<"paid" | "cash">("paid");
   const [quoteReview, setQuoteReview] = useState<{ key: string; data: PosQuote } | null>(null);
   const [quoteFailure, setQuoteFailure] = useState<{ key: string; message: string } | null>(null);
-  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [, setQuoteLoading] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [lineDiscountInputs, setLineDiscountInputs] = useState<Record<string, PosDiscountInput>>({});
   const [invoiceDiscountInput, setInvoiceDiscountInput] = useState<PosDiscountInput>(null);
@@ -267,6 +283,43 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   const [financeFailure, setFinanceFailure] = useState<{ key: string; message: string } | null>(null);
   const [financeLoading, setFinanceLoading] = useState(false);
   const [issuedInvoice, setIssuedInvoice] = useState<PosInvoice | null>(null);
+  const [checkoutMethod, setCheckoutMethod] = useState<"cash" | "network">("cash");
+  const [openDiscounts, setOpenDiscounts] = useState<Record<string, boolean>>({});
+  const [invoiceDiscountOpen, setInvoiceDiscountOpen] = useState(false);
+  const [flashProductId, setFlashProductId] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const cartScrollRef = useRef<HTMLDivElement>(null);
+
+  // "/" or F2 jumps to search from anywhere on the sale screen.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA"
+        || target.tagName === "SELECT" || target.isContentEditable);
+      if (document.querySelector('[role="dialog"]')) return;
+      if (event.key === "F2" || (event.key === "/" && !typing)) {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Keep the line the cashier just touched visible, even in a long order.
+  useEffect(() => {
+    if (!lastAddedId) return;
+    const row = Array.from(cartScrollRef.current?.querySelectorAll<HTMLElement>("[data-line-id]") ?? [])
+      .find((node) => node.dataset.lineId === lastAddedId);
+    row?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [lastAddedId, cart]);
+
+  useEffect(() => {
+    if (!flashProductId) return;
+    const timer = window.setTimeout(() => setFlashProductId(null), 350);
+    return () => window.clearTimeout(timer);
+  }, [flashProductId]);
 
   useEffect(() => {
     writePosCartDraft(operatorId, { revision: cartRevision, channel, serviceMode: "restaurant", lines: cart });
@@ -274,6 +327,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
 
   useEffect(() => {
     if (!channels.some((entry) => entry.id === channel)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- pre-existing reset of server-derived state; unmasked once the compiler stopped bailing on this component
       setChannel("restaurant");
       setPendingChannel(null);
     } else {
@@ -318,7 +372,6 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   const currentQuote = quoteReview?.key === quoteKey ? quoteReview.data : null;
   const currentQuoteError = quoteFailure?.key === quoteKey ? quoteFailure.message : null;
   const quoteValidationError = currentQuote ? validatePosCheckoutReview(quoteRequest, currentQuote) : null;
-  const verifiedQuote = !staleCart && !quoteValidationError ? currentQuote : null;
   const invoiceDiscount = toPosDiscount(invoiceDiscountInput);
   const financeItems = cart.map((line) => ({
     productId: line.product.id, variantId: line.variant.id, quantity: line.quantity,
@@ -349,6 +402,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   // out-of-order responses on every cart/discount/channel/revision change.
   useEffect(() => {
     if (staleCart || invalidDiscount || !cart.length) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- pre-existing reset of server-derived state; unmasked once the compiler stopped bailing on this component
       setFinanceReview(null);
       setFinanceFailure(null);
       setFinanceLoading(false);
@@ -380,6 +434,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   // authoritative in the separate financial quote above.
   useEffect(() => {
     if (channel === "restaurant" || staleCart || !cart.length || total === null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- pre-existing reset of server-derived state; unmasked once the compiler stopped bailing on this component
       setQuoteLoading(false);
       return;
     }
@@ -413,39 +468,9 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   }, [channel, quoteKey, staleCart, cart.length, total, isTaxInvoice]);
   // An earlier open dialog may not silently reappear after a re-quote.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- pre-existing reset of server-derived state; unmasked once the compiler stopped bailing on this component
     if (!verifiedFinanceQuote) setCheckoutOpen(false);
   }, [verifiedFinanceQuote]);
-
-  async function reviewServerPrice() {
-    if (staleCart || !cart.length || total === null || quoteLoading) return;
-    const key = quoteKey;
-    setQuoteLoading(true);
-    setQuoteFailure(null);
-    try {
-      const data = await fetchPosQuote(quoteRequest);
-      setQuoteReview({ key, data });
-    } catch (cause) {
-      const error = parseApiError(cause);
-      const messages: Record<string, string> = {
-        POS_CATALOG_CONFLICT: "تم نشر منيو أحدث. حدّث الصفحة وراجع السعر القديم والجديد قبل الاعتماد.",
-        POS_PRICE_UNAVAILABLE: "الصنف أو الإضافة غير مسعّرة في هذه القناة؛ غيّر القناة أو احذفها.",
-        POS_PRODUCT_UNAVAILABLE: "صنف أو حجم في السلة لم يعد متاحًا. راجع المنيو المنشور.",
-        POS_ADDON_UNAVAILABLE: "إضافة في السلة لم تعد متاحة لهذا الصنف.",
-        POS_QUOTE_INVALID: "راجع الأحجام والكميات وأصناف السلة.",
-      };
-      setQuoteReview(null);
-      setQuoteFailure({
-        key,
-        message: messages[error.code ?? ""] ?? (
-          error.status === 401 || error.status === 403
-            ? "الجلسة أو الصلاحيات غير صالحة. سجّل الدخول مرة أخرى."
-            : (isTaxInvoice ? "تعذر الاتصال بالسيرفر. لم يتم تسجيل أي عملية بيع." : "تعذر الاتصال بتسعير Staging. لم يتم تسجيل أي عملية بيع.")
-        ),
-      });
-    } finally {
-      setQuoteLoading(false);
-    }
-  }
 
   const revisedLines = staleCart
     ? cart.map((line) => {
@@ -496,19 +521,20 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   }
 
   const searchTerm = search.trim();
+  const normalizedSearch = normalizeArabic(searchTerm);
   const visibleProducts = products.filter((item) =>
     item.active !== false && (item.category !== "addons" || item.sellStandalone === true)
     && item.variants.some((variant) => variant.prices[channel] != null)
   ).filter((item) =>
     searchTerm
-      ? item.name.includes(searchTerm)
+      ? normalizeArabic(item.name).includes(normalizedSearch)
       : category === null || item.category === category
   );
 
   function commitChannelChange(next: Channel, remaining: CartLine[]) {
     setUndoState({
       kind: "channel", previous: cart, revision: cartRevision, channel,
-      expiresAt: Date.now() + 5000,
+      expiresAt: undoDeadline(),
     });
     setCart(remaining);
     setChannel(next);
@@ -559,6 +585,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
     }
     setCart(next);
     setLastAddedId(id);
+    setFlashProductId(selection.product.id);
     if (!cart.length) setCartRevision(catalog.revision);
     setCartNotice(null);
     setUndoState(null);
@@ -584,7 +611,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
       previous: cart,
       revision: cartRevision,
       channel,
-      expiresAt: Date.now() + 5000,
+      expiresAt: undoDeadline(),
     });
     setCart(next);
     setLastAddedId(null);
@@ -627,11 +654,32 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
     setFinanceFailure(null);
   }
 
+  const channelLabel = channels.find((item) => item.id === channel)?.label ?? channel;
+  const restaurantChannel = channel === "restaurant";
+  const quantityInCart = new Map<string, number>();
+  for (const line of cart) {
+    quantityInCart.set(line.product.id, (quantityInCart.get(line.product.id) ?? 0) + line.quantity);
+  }
+  const serverTotals = verifiedFinanceQuote?.totals ?? null;
+  const confirmingPrice = cart.length > 0 && !staleCart && !invalidDiscount
+    && !currentFinanceError && !financeValidationError
+    && (!verifiedFinanceQuote || financeLoading);
+  const canPay = Boolean(verifiedFinanceQuote) && !financeLoading && !invalidDiscount && !staleCart;
+  const shownTotal = serverTotals ? serverTotals.grossHalalas : total;
+  const hasAnyDiscount = invoiceDiscountInput !== null
+    || Object.values(lineDiscountInputs).some((value) => value !== null);
+
+  function openCheckout(method: "cash" | "network") {
+    if (!canPay) return;
+    setCheckoutMethod(method);
+    setCheckoutOpen(true);
+  }
+
   return (
     <div
       data-testid="pos-sale-viewport"
       dir="rtl"
-      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
+      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-muted/30"
     >
       <header aria-label="شريط البيع"
         className="flex h-16 max-h-16 min-h-16 shrink-0 items-center gap-2 overflow-hidden border-b bg-card px-2 sm:px-3">
@@ -640,91 +688,95 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
         <div className="relative min-w-24 flex-1">
           <Search aria-hidden="true"
             className="pointer-events-none absolute start-3 top-3.5 size-5 text-muted-foreground" />
-          <Input type="search" aria-label="ابحث عن صنف" placeholder="بحث"
-            className="h-12 w-full ps-10"
+          <Input ref={searchRef} type="search" aria-label="ابحث عن صنف" placeholder="ابحث عن صنف…"
+            className="h-12 w-full ps-10 pe-12 text-base"
             value={search}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && visibleProducts.length === 1 && !staleCart) {
+                event.preventDefault();
+                chooseProduct(visibleProducts[0]);
+                setSearch("");
+              } else if (event.key === "Escape" && search) {
+                event.preventDefault();
+                setSearch("");
+              }
+            }}
             onChange={(event) => {
               setSearch(event.target.value);
               if (event.target.value) setCategory(null);
             }}
           />
+          {search ? (
+            <Button type="button" variant="ghost" size="icon"
+              aria-label="امسح البحث" title="امسح البحث (Esc)"
+              className="absolute end-1 top-1 size-10"
+              onClick={() => { setSearch(""); searchRef.current?.focus(); }}>
+              <X aria-hidden="true" />
+            </Button>
+          ) : (
+            <kbd aria-hidden="true"
+              className="pointer-events-none absolute end-3 top-3 hidden rounded border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground lg:block">
+              /
+            </kbd>
+          )}
         </div>
         <span className="hidden max-w-32 shrink-0 truncate text-sm text-muted-foreground xl:inline"
           title={operatorName}>{operatorName}</span>
         {navigation}
       </header>
-      <div role="group" aria-label="قناة البيع" data-testid="pos-channel-strip"
-        className="flex min-h-14 w-full min-w-0 shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain touch-pan-x whitespace-nowrap border-b bg-card px-2 py-1">
-        {channels.length === 1 ? (
-          <span className="flex min-h-12 shrink-0 items-center rounded-lg bg-primary px-4 font-bold text-primary-foreground"
-            aria-label="القناة الوحيدة: المطعم">المطعم</span>
-        ) : channels.map((option) => (
-          <Button key={option.id} type="button"
-            variant={channel === option.id ? "default" : "outline"}
-            aria-pressed={channel === option.id}
-            disabled={staleCart}
-            style={channel === option.id ? channelAccentStyle(option.id) : undefined}
-            className={"min-h-12 shrink-0 border-2 px-4 text-sm " +
-              (channel === option.id ? "font-bold" : "border-border")}
-            onClick={() => chooseChannel(option.id)}
-          >
-            {option.label}
-          </Button>
-        ))}
-      </div>
       {staleCart && (
         <section role="status" aria-label="مراجعة اختلاف أسعار المنيو"
-          className="grid shrink-0 gap-3 rounded-xl border bg-card p-4 text-sm">
+          className="m-2 grid shrink-0 gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
           <div>
-            <h2 className="font-bold">تم نشر منيو جديد — السلة محفوظة للمراجعة</h2>
-            <p className="mt-1 text-muted-foreground">نسخة السلة {cartRevision}، والنسخة الجديدة {catalog.revision}. لازم تؤكد الأسعار الجديدة قبل المتابعة.</p>
+            <h2 className="font-bold">المنيو اتحدّث — راجع أسعار الطلب الحالي</h2>
+            <p className="mt-1 opacity-80">الطلب اتعمل على نسخة {cartRevision} والمنيو دلوقتي نسخة {catalog.revision}. أكّد الأسعار الجديدة عشان تكمّل.</p>
           </div>
           <div className="max-h-48 space-y-2 overflow-auto">
             {revisedLines.map(({ line, oldUnit, newUnit }) => (
-              <div key={line.id} className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 last:border-0">
+              <div key={line.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 pb-2 last:border-0">
                 <span className="font-semibold">{line.product.name} · {line.variant.label} × {line.quantity}</span>
-                <span className="text-xs">
+                <span className="text-xs tabular-nums">
                   القديم: {oldUnit == null ? "غير متاح" : formatPreviewAmount(oldUnit * line.quantity)}
                   {" — "}الجديد: {newUnit == null ? "لم يعد متاحًا" : formatPreviewAmount(newUnit * line.quantity)}
                 </span>
                 {newUnit === null && (
                   <Button size="sm" variant="outline" onClick={() => removeWithUndo(cart.filter((item) => item.id !== line.id))}>
-                    حذف الصنف غير المتاح
+                    احذف الصنف غير المتاح
                   </Button>
                 )}
               </div>
             ))}
           </div>
-          <div className="flex flex-wrap justify-between gap-3 font-semibold">
-            <span>إجمالي السلة القديم: {total == null ? "غير متاح" : formatPreviewAmount(total)}</span>
-            <span>الجديد: {revisedTotal === null ? "يحتوي أصنافًا غير متاحة" : formatPreviewAmount(revisedTotal)}</span>
+          <div className="flex flex-wrap justify-between gap-3 font-semibold tabular-nums">
+            <span>الإجمالي القديم: {total == null ? "غير متاح" : formatPreviewAmount(total)}</span>
+            <span>الجديد: {revisedTotal === null ? "فيه أصناف غير متاحة" : formatPreviewAmount(revisedTotal)}</span>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={!canAcceptReprice} onClick={acceptReprice} className="min-h-11">
+            <Button type="button" disabled={!canAcceptReprice} onClick={acceptReprice} className="min-h-12">
               تأكيد الأسعار الجديدة
             </Button>
-            <Button type="button" variant="outline" className="min-h-11"
+            <Button type="button" variant="outline" className="min-h-12"
               onClick={() => { setProduct(null); setPendingChannel(null); removeWithUndo([]); }}>
-              إلغاء السلة
+              إلغاء الطلب
             </Button>
           </div>
         </section>
       )}
-      <div className="grid min-h-0 flex-1 gap-1 overflow-hidden p-0 md:grid-cols-[minmax(0,1fr)_minmax(22.5rem,25rem)]">
+      <div className="grid min-h-0 flex-1 gap-2 overflow-hidden p-2 md:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]">
         <section
           aria-label={isTaxInvoice ? "كتالوج نقطة البيع" : "الكتالوج التجريبي"}
-          className="flex min-h-0 min-w-0 flex-col gap-0 overflow-hidden rounded-2xl border bg-card p-1"
+          className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border bg-card"
         >
           <div
             role="group"
             aria-label="تصفية التصنيفات"
-            className="flex min-w-0 shrink-0 gap-2 overflow-x-auto"
+            className="flex min-w-0 shrink-0 gap-2 overflow-x-auto border-b p-2"
           >
             <Button
               type="button"
-              variant={category === null ? "default" : "outline"}
+              variant={category === null && !searchTerm ? "default" : "outline"}
               aria-pressed={category === null}
-              className="min-h-12 shrink-0"
+              className="min-h-12 shrink-0 px-4 text-base"
               onClick={() => {
                 setCategory(null);
                 setSearch("");
@@ -738,7 +790,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
                 type="button"
                 variant={category === item.id ? "default" : "outline"}
                 aria-pressed={category === item.id}
-                className="min-h-12 shrink-0"
+                className="min-h-12 shrink-0 px-4 text-base"
                 onClick={() => {
                   setCategory(item.id);
                   setSearch("");
@@ -747,7 +799,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
                 {item.label}
               </Button>
             ))}
-            <span role="status" className="shrink-0 self-center px-2 text-sm text-muted-foreground">
+            <span role="status" className="sr-only">
               {visibleProducts.length} صنف
             </span>
           </div>
@@ -755,8 +807,15 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
             {searchTerm ? "نتائج البحث" :
               (categories.find((item) => item.id === category)?.label ?? "الأصناف")}
           </h2>
-          <div className="min-h-0 overflow-auto overscroll-contain">
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5">
+          <div className="min-h-0 flex-1 overflow-auto overscroll-contain p-2">
+            {searchTerm && visibleProducts.length > 0 && (
+              <p className="mb-2 text-sm text-muted-foreground">
+                {visibleProducts.length === 1
+                  ? "اضغط Enter لإضافة الصنف"
+                  : `${visibleProducts.length} نتيجة لـ «${searchTerm}»`}
+              </p>
+            )}
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
               {visibleProducts.map((item) => {
                 const pricedVariants = item.variants
                   .map((variant) => variant.prices[channel])
@@ -764,17 +823,27 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
                 const startingPrice = pricedVariants.length
                   ? Math.min(...pricedVariants)
                   : null;
+                const inCart = quantityInCart.get(item.id) ?? 0;
                 return (
                   <Button
                     key={item.id}
                     type="button"
                     variant="outline"
-                    className="h-auto min-h-24 min-w-0 flex-col gap-1.5 overflow-hidden px-2 py-3 text-center text-sm whitespace-normal"
+                    data-flash={flashProductId === item.id ? "true" : undefined}
+                    className={"relative h-auto min-h-[5.5rem] min-w-0 flex-col gap-1 overflow-hidden rounded-xl px-2 py-3 text-center whitespace-normal transition-[transform,background-color,border-color] duration-150 active:scale-[0.97] "
+                      + (inCart > 0 ? "border-primary/60 bg-primary/5 " : "")
+                      + (flashProductId === item.id ? "border-primary bg-primary/15" : "")}
                     disabled={staleCart || startingPrice === null}
                     onClick={() => chooseProduct(item)}
                   >
-                    <span className="font-semibold">{item.name}</span>
-                    <span className="text-xs text-muted-foreground">
+                    {inCart > 0 && (
+                      <span aria-label={`في الطلب ${inCart}`}
+                        className="absolute top-1.5 start-1.5 flex min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground tabular-nums">
+                        {inCart}
+                      </span>
+                    )}
+                    <span className="text-base leading-snug font-semibold">{item.name}</span>
+                    <span className="text-sm text-muted-foreground tabular-nums">
                       {startingPrice === null
                         ? "غير مسعّر"
                         : item.variants.length > 1
@@ -786,9 +855,15 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
               })}
             </div>
             {visibleProducts.length === 0 && (
-              <p role="status" className="py-6 text-sm text-muted-foreground">
-                لا توجد أصناف مطابقة.
-              </p>
+              <div role="status" className="flex flex-col items-center gap-3 py-10 text-center">
+                <p className="text-sm text-muted-foreground">لا يوجد صنف بالاسم ده.</p>
+                {searchTerm && (
+                  <Button type="button" variant="outline" className="min-h-12"
+                    onClick={() => { setSearch(""); searchRef.current?.focus(); }}>
+                    امسح البحث
+                  </Button>
+                )}
+              </div>
             )}
           </div>
         </section>
@@ -796,17 +871,31 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
         <aside
           id="pos-cart"
           aria-label={isTaxInvoice ? "سلة نقطة البيع" : "السلة التجريبية"}
-          className="flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-2xl border border-s-4 border-s-primary bg-card p-3"
+          className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border bg-card"
         >
-          <div className="flex shrink-0 items-center gap-2">
-            <ShoppingBasket
-              aria-hidden="true"
-              className="size-5 text-primary"
-            />
-            <h2 className="rounded-lg bg-primary px-2 py-1 font-bold text-primary-foreground"
-              style={channelAccentStyle(channel)}>سلة {channels.find((item) => item.id === channel)?.label ?? channel}</h2>
+          <div role="group" aria-label="قناة البيع" data-testid="pos-channel-strip"
+            className="flex min-w-0 shrink-0 gap-1 overflow-x-auto border-b bg-muted/40 p-2">
+            {channels.length === 1 ? (
+              <span className="flex min-h-12 flex-1 items-center justify-center rounded-lg bg-primary px-4 font-bold text-primary-foreground"
+                aria-label="القناة الوحيدة: المطعم">المطعم</span>
+            ) : channels.map((option) => (
+              <Button key={option.id} type="button"
+                variant={channel === option.id ? "default" : "ghost"}
+                aria-pressed={channel === option.id}
+                disabled={staleCart}
+                style={channel === option.id ? channelAccentStyle(option.id) : undefined}
+                className={"min-h-12 min-w-20 flex-1 shrink-0 px-3 text-sm " +
+                  (channel === option.id ? "font-bold shadow-sm" : "text-muted-foreground")}
+                onClick={() => chooseChannel(option.id)}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+          <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-1">
+            <h2 className="text-base font-bold">سلة {channelLabel}</h2>
             <span
-              className="rounded-full bg-muted px-2 text-sm"
+              className="rounded-full bg-muted px-2 text-sm tabular-nums"
               aria-label="عدد الأصناف"
             >
               {itemCount}
@@ -815,74 +904,67 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
               <Button
                 type="button"
                 variant="ghost"
-                className="ms-auto min-h-12"
+                className="ms-auto min-h-11 text-muted-foreground"
                 onClick={() => removeWithUndo([])}
               >
                 مسح السلة
               </Button>
             )}
           </div>
-          <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+          <div ref={cartScrollRef} className="min-h-0 flex-1 overflow-auto overscroll-contain px-3">
             {undoState && !staleCart && (
-              <div role="status" className="mb-2 flex items-center justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm">
+              <div role="status" className="my-2 flex items-center justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm">
                 <span>{undoState.kind === "channel"
-                  ? `تم تحويل السلة إلى ${channels.find((entry) => entry.id === channel)?.label ?? channel}. التراجع متاح لمدة 5 ثوانٍ.`
-                  : "تم حذف صنف أو تفريغ السلة. التراجع متاح لمدة 5 ثوانٍ."}</span>
+                  ? `تم تحويل السلة إلى ${channelLabel}.`
+                  : "اتحذف من الطلب."}</span>
                 <Button type="button" variant="outline"
                   aria-label={undoState.kind === "channel" ? "تراجع عن تحويل القناة" : "تراجع عن الحذف"}
-                  className="min-h-12 shrink-0" onClick={undoRemoval}>
+                  className="min-h-11 shrink-0" onClick={undoRemoval}>
                   <Undo2 aria-hidden="true" /> تراجع
                 </Button>
               </div>
             )}
-            {cartNotice && <p role="alert" className="mb-2 text-sm text-destructive">{cartNotice}</p>}
-            {channel !== "restaurant" && (
-              <div className="mb-3 grid gap-2 rounded-xl bg-muted/50 p-3">
-                <label className="grid gap-1 text-sm">
-                  رقم طلب التطبيق (اختياري)
+            {cartNotice && <p role="alert" className="my-2 text-sm text-destructive">{cartNotice}</p>}
+            {!restaurantChannel && (
+              <div className="my-2 grid gap-2 rounded-xl border p-3" style={{ borderColor: channelAccentStyle(channel)?.borderColor as string | undefined }}>
+                <label className="grid gap-1 text-sm font-medium">
+                  رقم طلب {channelLabel} (اختياري)
                   <Input aria-label="الرقم الخارجي لطلب التطبيق" value={externalOrderNumber}
-                    maxLength={60} placeholder="رقم الطلب"
-                    className="h-12" onChange={(event) => setExternalOrderNumber(event.target.value)} />
+                    maxLength={60} placeholder="مثال: 48213" dir="ltr" inputMode="numeric"
+                    className="h-12 text-right" onChange={(event) => setExternalOrderNumber(event.target.value)} />
                 </label>
-                <div role="group" aria-label="حالة دفع طلب التطبيق" className="flex gap-2">
-                  <Button type="button"
-                    variant={appPaymentStatus === "paid" ? "secondary" : "outline"}
-                    aria-pressed={appPaymentStatus === "paid"}
-                    className={"min-h-12 flex-1 gap-2 border-2 " + (
-                      appPaymentStatus === "paid"
-                        ? "border-primary bg-primary/10 font-bold text-foreground"
-                        : "border-border"
-                    )}
-                    onClick={() => setAppPaymentStatus("paid")}>
-                    {appPaymentStatus === "paid" && <Check aria-hidden="true" className="size-5 text-primary" />}
-                    مدفوع
-                  </Button>
-                  <Button type="button"
-                    variant={appPaymentStatus === "cash" ? "secondary" : "outline"}
-                    aria-pressed={appPaymentStatus === "cash"}
-                    className={"min-h-12 flex-1 gap-2 border-2 " + (
-                      appPaymentStatus === "cash"
-                        ? "border-primary bg-primary/10 font-bold text-foreground"
-                        : "border-border"
-                    )}
-                    onClick={() => setAppPaymentStatus("cash")}>
-                    {appPaymentStatus === "cash" && <Check aria-hidden="true" className="size-5 text-primary" />}
-                    كاش
-                  </Button>
+                <div role="group" aria-label="حالة دفع طلب التطبيق" className="grid grid-cols-2 gap-2">
+                  {([["paid", "مدفوع"], ["cash", "كاش"]] as const).map(([id, label]) => (
+                    <Button key={id} type="button"
+                      variant={appPaymentStatus === id ? "secondary" : "outline"}
+                      aria-pressed={appPaymentStatus === id}
+                      className={"min-h-12 gap-2 border-2 " + (
+                        appPaymentStatus === id
+                          ? "border-primary bg-primary/10 font-bold text-foreground"
+                          : "border-border"
+                      )}
+                      onClick={() => setAppPaymentStatus(id)}>
+                      {appPaymentStatus === id && <Check aria-hidden="true" className="size-5 text-primary" />}
+                      {label}
+                    </Button>
+                  ))}
                 </div>
-                <p role="status" className="text-sm font-semibold">
+                <p role="status" className="sr-only">
                   الحالة المختارة: {appPaymentStatus === "paid" ? "مدفوع" : "كاش"}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {isTaxInvoice ? "يُسجَّل طلب التطبيق كمستحق على القناة، وكاش التطبيقات لا يُضاف لدرج المطعم." : "يُسجَّل البيع التجريبي كمستحق على التطبيق، وكاش التطبيقات لا يُضاف لدرج المطعم."}
+                  {isTaxInvoice ? "يُسجَّل طلب التطبيق كمستحق على القناة، وكاش التطبيقات لا يُضاف لدرج المطعم." : "يُسجَّل البيع التجريبي كمستحق على التطبيق، وكاش التطبيقات لا يُضاف لدرج المطعم."}
                 </p>
               </div>
             )}
 
             {cart.length === 0 ? (
-              <p className="py-5 text-sm text-muted-foreground">
-                {isTaxInvoice ? "اختر صنفًا لإضافته إلى السلة." : "اختر صنفًا لتجربة إضافته إلى السلة."}
-              </p>
+              <div className="flex flex-col items-center gap-2 py-10 text-center text-muted-foreground">
+                <ShoppingBasket aria-hidden="true" className="size-10 opacity-40" />
+                <p className="text-sm">
+                  {isTaxInvoice ? "اختر صنفًا لإضافته إلى السلة." : "اختر صنفًا لتجربة إضافته إلى السلة."}
+                </p>
+              </div>
             ) : (
               <ul className="divide-y">
                 {cart.map((line) => {
@@ -892,22 +974,91 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
                     line.addons,
                     channel
                   );
+                  const discountKeys = [line.id, ...line.addons.map((addon) => line.id + ":" + addon.id)];
+                  const lineHasDiscount = discountKeys.some((key) => lineDiscountInputs[key] != null);
+                  const discountOpen = openDiscounts[line.id] ?? false;
                   return (
-                    <li key={line.id} className={"grid gap-2 rounded-lg py-3 transition-colors " + (lastAddedId === line.id ? "bg-primary/10" : "")}>
-                      <div className="flex items-start justify-between gap-2 text-sm font-semibold">
-                        <span>{name}</span>
-                        <span className="shrink-0">
+                    <li key={line.id}
+                      data-line-id={line.id}
+                      className={"grid gap-1.5 rounded-lg px-1 py-2.5 transition-colors duration-300 " + (lastAddedId === line.id ? "bg-primary/10" : "")}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold leading-snug">
+                            {line.product.name}
+                            <span className="ms-1 text-sm font-normal text-muted-foreground">· {line.variant.label}</span>
+                          </p>
+                          {line.addons.length > 0 && (
+                            <p className="text-xs text-muted-foreground">
+                              + {line.addons.map((addon) => ((addon.quantity ?? 1) > 1 ? (addon.quantity ?? 1) + "× " : "") + addon.name).join("، ")}
+                            </p>
+                          )}
+                          {lineHasDiscount && !discountOpen && (
+                            <p className="mt-0.5 inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 text-xs font-medium text-primary">
+                              <Tag aria-hidden="true" className="size-3" /> عليه خصم
+                            </p>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-semibold tabular-nums">
                           {price === null
                             ? "غير مسعّر"
                             : formatPreviewAmount(price * line.quantity)}
                         </span>
                       </div>
-                      {line.addons.length > 0 && (
-                        <p className="text-xs text-muted-foreground">
-                          {line.addons.map((addon) => (addon.quantity ?? 1) + "× " + addon.name).join("، ")}
-                        </p>
-                      )}
-                      {!staleCart && (
+                      <div className="flex items-center gap-1">
+                        <div className="flex items-center rounded-lg border">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="size-11 rounded-e-none"
+                            aria-label={`زِد كمية ${name}`}
+                            disabled={staleCart || line.quantity >= MAX_LINE_QUANTITY}
+                            onClick={() => changeQuantity(line.id, 1)}
+                          >
+                            <Plus />
+                          </Button>
+                          <span className="min-w-8 text-center font-bold tabular-nums">
+                            {line.quantity}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="size-11 rounded-s-none"
+                            aria-label={`قلّل كمية ${name}`}
+                            disabled={staleCart}
+                            onClick={() => changeQuantity(line.id, -1)}
+                          >
+                            {line.quantity === 1 ? <Trash2 className="text-destructive" /> : <Minus />}
+                          </Button>
+                        </div>
+                        <div className="ms-auto flex items-center gap-1">
+                          {(
+                            <Button type="button" variant="ghost" size="icon" className="size-11"
+                              aria-label={`تعديل ${name}`} title="تعديل الحجم والإضافات" disabled={staleCart}
+                              onClick={() => {
+                                setEditingLineId(line.id);
+                                setProduct(line.product);
+                              }}>
+                              <Pencil aria-hidden="true" className="size-4" />
+                            </Button>
+                          )}
+                          {!staleCart && (
+                            <Button type="button" size="icon"
+                              variant={discountOpen || lineHasDiscount ? "secondary" : "ghost"}
+                              className="size-11"
+                              aria-label={`خصم على ${name}`} title="خصم على الصنف"
+                              aria-expanded={discountOpen}
+                              onClick={() => setOpenDiscounts((current) => ({ ...current, [line.id]: !discountOpen }))}>
+                              <Tag aria-hidden="true" className="size-4" />
+                            </Button>
+                          )}
+                          <Button type="button" variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive"
+                            aria-label={`احذف ${name}`} title="احذف من الطلب" disabled={staleCart}
+                            onClick={() => removeWithUndo(cart.filter((item) => item.id !== line.id))}>
+                            <Trash2 aria-hidden="true" className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                      {!staleCart && discountOpen && (
                         <div className="grid gap-1">
                           <PosDiscountEditor label={"خصم الصنف " + name}
                             value={lineDiscountInputs[line.id] ?? null}
@@ -924,128 +1075,86 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
                           ))}
                         </div>
                       )}
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="size-12"
-                          aria-label={`زِد كمية ${name}`}
-                          disabled={staleCart || line.quantity >= MAX_LINE_QUANTITY}
-                          onClick={() => changeQuantity(line.id, 1)}
-                        >
-                          <Plus />
-                        </Button>
-                        <span className="min-w-6 text-center tabular-nums">
-                          {line.quantity}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="size-12"
-                          aria-label={`قلّل كمية ${name}`}
-                          disabled={staleCart}
-                          onClick={() => changeQuantity(line.id, -1)}
-                        >
-                          <Minus />
-                        </Button>
-                        <Button type="button" variant="outline" className="min-h-12 gap-1"
-                          aria-label={`تعديل ${name}`} disabled={staleCart}
-                          onClick={() => {
-                            setEditingLineId(line.id);
-                            setProduct(line.product);
-                          }}>
-                          <Pencil aria-hidden="true" className="size-4" /> تعديل
-                        </Button>
-                        <Button type="button" variant="ghost" className="size-12"
-                          aria-label={`احذف ${name}`} disabled={staleCart}
-                          onClick={() => removeWithUndo(cart.filter((item) => item.id !== line.id))}>
-                          <Trash2 aria-hidden="true" className="size-4" />
-                        </Button>
-                      </div>
                     </li>
                   );
                 })}
               </ul>
             )}
             {!staleCart && cart.length > 0 && (
-              <PosDiscountEditor label="خصم الفاتورة" value={invoiceDiscountInput}
-                onChange={setInvoiceDiscountInput} />
+              invoiceDiscountOpen || invoiceDiscountInput !== null ? (
+                <div className="my-2">
+                  <PosDiscountEditor label="خصم الفاتورة" value={invoiceDiscountInput}
+                    onChange={setInvoiceDiscountInput} />
+                </div>
+              ) : (
+                <Button type="button" variant="ghost" className="my-1 min-h-11 gap-2 text-muted-foreground"
+                  onClick={() => setInvoiceDiscountOpen(true)}>
+                  <Tag aria-hidden="true" className="size-4" /> خصم على الفاتورة كلها
+                </Button>
+              )
             )}
             {invalidDiscount && <p role="alert" className="text-xs text-destructive">
-              صحّح قيمة الخصم قبل إصدار فاتورة.
+              صحّح قيمة الخصم عشان تقدر تدفع.
             </p>}
-            {currentFinanceError && <p role="alert" className="text-xs text-destructive">
+            {currentFinanceError && <p role="alert" className="my-1 text-xs text-destructive">
               {currentFinanceError}
             </p>}
-            {financeValidationError && <p role="alert" className="text-xs text-destructive">
+            {financeValidationError && <p role="alert" className="my-1 text-xs text-destructive">
               {financeValidationError}
             </p>}
-            {verifiedFinanceQuote && (
-              <section aria-label="تسعير الفاتورة النهائي" className="rounded-xl border bg-muted/50 p-3 text-sm">
-                <h3 className="font-bold">{isTaxInvoice ? "تسعير السيرفر" : "تسعير سيرفر Staging"} · المنيو {verifiedFinanceQuote.revision}</h3>
-                <div className="mt-1 flex justify-between gap-2">
-                  <span>الخصم</span><strong>{formatPreviewAmount(verifiedFinanceQuote.totals.totalDiscountHalalas)}</strong>
-                </div>
-                <div className="mt-1 flex justify-between gap-2">
-                  <span>الضريبة المضمنة 15%</span><strong>{formatPreviewAmount(verifiedFinanceQuote.totals.vatHalalas)}</strong>
-                </div>
-                <div className="mt-1 flex justify-between gap-2 font-bold">
-                  <span>المستحق</span><strong>{formatPreviewAmount(verifiedFinanceQuote.totals.grossHalalas)}</strong>
-                </div>
-              </section>
-            )}
             {(currentQuoteError || quoteValidationError) && (
-              <p role="alert" className="text-xs text-destructive">
+              <p role="alert" className="my-1 text-xs text-destructive">
                 {currentQuoteError || quoteValidationError}
               </p>
             )}
-            {verifiedQuote && (
-              <section aria-label="نتيجة تسعير السيرفر" className="rounded-xl border bg-muted/50 p-3 text-sm">
-                <h3 className="font-bold">مراجعة السعر · نسخة {verifiedQuote.revision}</h3>
-                <div className="mt-2 flex justify-between gap-2">
-                  <span>الإجمالي المبدئي</span>
-                  <strong>{formatPreviewAmount(verifiedQuote.provisionalSubtotalHalalas)}</strong>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {isTaxInvoice ? "الإجمالي النهائي يحدده السيرفر عند المراجعة" : "هذا ليس إجمالي الفاتورة النهائي؛ الضريبة والخصومات والسداد غير مفعّلة."}
-                </p>
-              </section>
-            )}
           </div>
-          <div className="grid shrink-0 gap-2 border-t bg-card pt-3">
-            <div className="flex justify-between gap-2 text-sm tabular-nums">
-              <span>المجموع</span>
-              <span>{total === null ? "غير متاح" : formatPreviewAmount(total)}</span>
-            </div>
-            <div className="flex justify-between gap-2 text-sm text-muted-foreground">
-              <span>الخصم</span><span>{verifiedFinanceQuote
-                ? formatPreviewAmount(verifiedFinanceQuote.totals.totalDiscountHalalas) : "بانتظار السيرفر"}</span>
-            </div>
-            <div className="flex justify-between gap-2 text-sm text-muted-foreground">
-              <span>الضريبة</span><span>{verifiedFinanceQuote
-                ? formatPreviewAmount(verifiedFinanceQuote.totals.vatHalalas) : "بانتظار السيرفر"}</span>
-            </div>
-            <div className="flex items-center justify-between gap-2 border-t pt-2"
-              aria-live="polite">
-              <span className="text-base font-bold">المستحق من السيرفر</span>
-              <strong className="text-[28px] leading-none font-bold tabular-nums">
-                {verifiedFinanceQuote ? formatPreviewAmount(verifiedFinanceQuote.totals.grossHalalas) : "—"}
+          <div className="grid shrink-0 gap-2 border-t bg-card p-3">
+            {serverTotals && serverTotals.totalDiscountHalalas > 0 && (
+              <div className="flex justify-between gap-2 text-sm tabular-nums">
+                <span>قبل الخصم</span>
+                <span>{formatPreviewAmount(serverTotals.beforeDiscountHalalas)}</span>
+              </div>
+            )}
+            {serverTotals && serverTotals.totalDiscountHalalas > 0 && (
+              <div className="flex justify-between gap-2 text-sm font-medium text-primary tabular-nums">
+                <span>الخصم</span><span>− {formatPreviewAmount(serverTotals.totalDiscountHalalas)}</span>
+              </div>
+            )}
+            <div className="flex items-end justify-between gap-2" aria-live="polite">
+              <div>
+                <span className="text-base font-bold">الإجمالي</span>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {confirmingPrice
+                    ? <span className="inline-flex items-center gap-1"><Loader2 aria-hidden="true" className="size-3 animate-spin" /> جاري تأكيد السعر…</span>
+                    : serverTotals
+                      ? `شامل ضريبة ${formatPreviewAmount(serverTotals.vatHalalas)}`
+                      : "شامل الضريبة"}
+                </p>
+              </div>
+              <strong data-testid="pos-total"
+                className={"text-[2rem] leading-none font-extrabold tabular-nums transition-opacity " + (confirmingPrice && hasAnyDiscount ? "opacity-50" : "")}>
+                {cart.length === 0 || shownTotal === null ? formatPreviewAmount(0) : formatPreviewAmount(shownTotal)}
               </strong>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-12"
-              disabled={!cart.length || total === null || staleCart || quoteLoading}
-              onClick={() => void reviewServerPrice()}
-            >
-              {quoteLoading ? "مراجعة الأسعار..." : "مراجعة الأسعار من السيرفر"}
-            </Button>
-            <Button type="button" className="min-h-14 w-full text-base font-bold"
-              disabled={!verifiedFinanceQuote || financeLoading || invalidDiscount || staleCart}
-              onClick={() => setCheckoutOpen(true)}>
-              مراجعة الطلب قبل الفاتورة
-            </Button>
+            {restaurantChannel ? (
+              <div className="grid grid-cols-2 gap-2">
+                <Button type="button" className="h-16 gap-2 text-lg font-bold"
+                  disabled={!canPay} onClick={() => openCheckout("cash")}>
+                  <Banknote aria-hidden="true" className="size-6" /> دفع كاش
+                </Button>
+                <Button type="button" variant="secondary"
+                  className="h-16 gap-2 border-2 border-primary text-lg font-bold"
+                  disabled={!canPay} onClick={() => openCheckout("network")}>
+                  <CreditCard aria-hidden="true" className="size-6" /> دفع شبكة
+                </Button>
+              </div>
+            ) : (
+              <Button type="button" className="h-16 w-full gap-2 text-lg font-bold"
+                style={canPay ? channelAccentStyle(channel) : undefined}
+                disabled={!canPay} onClick={() => openCheckout("cash")}>
+                <Smartphone aria-hidden="true" className="size-6" /> سجّل طلب {channelLabel}
+              </Button>
+            )}
           </div>
         </aside>
       </div>
@@ -1055,6 +1164,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
           request={financeRequest}
           channelName={channels.find(item => item.id === channel)?.label ?? channel}
           documentType={documentType}
+          initialMethod={checkoutMethod}
           externalOrderNumber={externalOrderNumber}
           externalPaymentStatus={appPaymentStatus}
           operatorId={operatorId}
@@ -1069,6 +1179,8 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
             setCartNotice(null);
             setLineDiscountInputs({});
             setInvoiceDiscountInput(null);
+            setInvoiceDiscountOpen(false);
+            setOpenDiscounts({});
             setQuoteReview(null);
             setQuoteFailure(null);
             setFinanceReview(null);
@@ -1078,8 +1190,8 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
           }}
         />
       )}
-      {issuedInvoice && <PosInvoiceReceipt invoice={issuedInvoice} channels={catalog.channels}
-        onClose={() => setIssuedInvoice(null)} />}
+      {issuedInvoice && <PosInvoiceReceipt invoice={issuedInvoice} channels={catalog.channels} justIssued
+        onClose={() => { setIssuedInvoice(null); window.setTimeout(() => searchRef.current?.focus(), 0); }} />}
       {product && !staleCart && (
         <ProductOptions
           product={product}

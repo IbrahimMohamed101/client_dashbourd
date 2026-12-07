@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { posCatalogKey } from "./catalogApi";
-import { Check } from "lucide-react";
+import { Banknote, Check, ChevronDown, CreditCard, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -17,13 +17,14 @@ import {
 } from "./financialApi";
 
 export function PosFinancialCheckout({
-  quote, request, channelName, documentType,
+  quote, request, channelName, documentType, initialMethod = "cash",
   externalOrderNumber, externalPaymentStatus, operatorId, onClose, onSale,
 }: {
   quote: PosFinanceQuote;
   request: PosFinanceQuoteRequest;
   channelName: string;
   documentType?: string;
+  initialMethod?: "cash" | "network";
   externalOrderNumber: string;
   externalPaymentStatus: "paid" | "cash";
   operatorId?: string | null;
@@ -31,13 +32,14 @@ export function PosFinancialCheckout({
   onSale: (invoice: PosInvoice) => void;
 }) {
   const queryClient = useQueryClient();
-  const [method, setMethod] = useState<"cash" | "network">("cash");
+  const [method, setMethod] = useState<"cash" | "network">(initialMethod);
   const [receivedText, setReceivedText] = useState(
     (quote.totals.grossHalalas / 100).toFixed(2));
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
   const [menuConflict, setMenuConflict] = useState(false);
   const inFlight = useRef(false);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const attempt = useRef<{ signature: string; key: string } | null>(null);
   const restaurant = request.channel === "restaurant";
@@ -188,86 +190,84 @@ export function PosFinancialCheckout({
     }
   }
 
+  const due = quote.totals.grossHalalas;
+  const quickCash = Array.from(new Set([
+    due,
+    Math.ceil(due / 500) * 500,
+    Math.ceil(due / 1000) * 1000,
+    ...[5000, 10000, 20000, 50000].filter((note) => note > due),
+  ].filter((value) => value >= due))).sort((a, b) => a - b).slice(0, 5);
+  const change = allowedCash ? received! - due : null;
+  const confirmLabel = busy ? "جاري إصدار الفاتورة…" : locked
+    ? "إعادة المحاولة"
+    : !restaurant ? `سجّل الطلب على ${channelName}`
+      : method === "cash" ? `تأكيد استلام الكاش · ${formatPreviewAmount(due)}`
+        : `تأكيد الدفع بالشبكة · ${formatPreviewAmount(due)}`;
+
   return (
     <Dialog open onOpenChange={open => { if (!open && !busy) void handleBack(); }}>
-      <DialogContent dir="rtl" className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-2xl flex-col overflow-hidden text-right">
+      <DialogContent dir="rtl" className="flex max-h-[92dvh] w-[calc(100vw-2rem)] max-w-xl flex-col overflow-hidden text-right">
         <DialogHeader className="shrink-0">
-          <DialogTitle>{isTaxInvoice ? "مراجعة الطلب وإصدار الفاتورة" : "مراجعة الطلب وتأكيد الفاتورة التجريبية"}</DialogTitle>
-          <DialogDescription>
-            {isTaxInvoice ? `الأسعار والضريبة والخصومات من السيرفر، نسخة المنيو ${quote.revision}.` : `الأسعار الشاملة والضريبة والخصومات من سيرفر Staging، نسخة المنيو ${quote.revision}.`}
+          <DialogTitle className="text-xl">{isTaxInvoice ? "مراجعة الطلب وإصدار الفاتورة" : "مراجعة الطلب وتأكيد الفاتورة التجريبية"}</DialogTitle>
+          <DialogDescription className="flex flex-wrap items-center gap-2">
+            <b className="rounded bg-primary px-2 py-0.5 text-primary-foreground"
+              style={request.channel === "restaurant" ? undefined : channelAccentStyle(request.channel)}>
+              {channelName}</b>
+            <span>{quote.lines.filter(line => !line.parentLineId).reduce((n, line) => n + line.quantity, 0)} صنف</span>
+            {!restaurant && <span>· رقم الطلب: {externalOrderNumber || "غير محدد"}</span>}
           </DialogDescription>
         </DialogHeader>
-        <section aria-label={isTaxInvoice ? "مراجعة الفاتورة النهائية" : "مراجعة الفاتورة النهائية التجريبية"}
-          className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain text-sm">
-          <p role="status" className="rounded-lg border bg-muted/50 p-3 font-bold">
-            {isTaxInvoice ? "فاتورة ضريبية مبسطة — يتم إصدارها برقم تسلسلي ورمز QR" : "فاتورة تجريبية — غير ضريبية — لا يوجد ربط بجهاز دفع أو Moyasar أو ZATCA."}
-          </p>
-          <div className="flex flex-wrap justify-between gap-2">
-            <span>القناة: <b className="rounded bg-primary px-2 py-1 text-primary-foreground"
-              style={request.channel === "restaurant" ? undefined : channelAccentStyle(request.channel)}>
-              {channelName}</b></span>
-            <span>عدد السطور: {quote.lines.length}</span>
-            {!restaurant && <span>مرجع التطبيق: {externalOrderNumber || "غير محدد"}</span>}
+        <form id="pos-pay-form" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain text-sm"
+          onSubmit={event => { event.preventDefault(); void confirm(); }}>
+          <div className="flex items-end justify-between rounded-xl bg-primary/10 p-4">
+            <span className="text-base font-bold">المطلوب</span>
+            <strong className="text-4xl leading-none font-extrabold tabular-nums">{formatPreviewAmount(due)}</strong>
           </div>
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full table-fixed text-xs sm:text-sm">
-              <thead><tr className="bg-muted">
-                <th className="w-[43%] p-2 text-right">الصنف</th>
-                <th className="w-[12%] p-2 text-right">العدد</th>
-                <th className="w-[22%] p-2 text-right">الخصم</th>
-                <th className="w-[23%] p-2 text-right">الشامل</th>
-              </tr></thead>
-              <tbody>
-                {quote.lines.map(line => (
-                  <tr key={line.id} className="border-t">
-                    <td className="break-words p-2">{line.parentLineId ? "↳ " : ""}{line.name} · {line.variantLabel}</td>
-                    <td className="p-2 tabular-nums">{line.quantity}</td>
-                    <td className="p-2">{formatPreviewAmount(line.lineDiscountHalalas + line.invoiceDiscountPartHalalas)}</td>
-                    <td className="p-2 font-semibold">{formatPreviewAmount(line.grossHalalas)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <dl className="grid gap-2 rounded-lg border p-3">
-            <div className="flex justify-between"><dt>قبل الخصم</dt>
-              <dd>{formatPreviewAmount(quote.totals.beforeDiscountHalalas)}</dd></div>
-            <div className="flex justify-between"><dt>الخصم</dt>
-              <dd>{formatPreviewAmount(quote.totals.totalDiscountHalalas)}</dd></div>
-            <div className="flex justify-between"><dt>الصافي بدون الضريبة</dt>
-              <dd>{formatPreviewAmount(quote.totals.netHalalas)}</dd></div>
-            <div className="flex justify-between"><dt>الضريبة المضمنة 15%</dt>
-              <dd>{formatPreviewAmount(quote.totals.vatHalalas)}</dd></div>
-            <div className="flex justify-between border-t pt-2 text-lg font-extrabold">
-              <dt>المستحق شامل الضريبة</dt>
-              <dd>{formatPreviewAmount(quote.totals.grossHalalas)}</dd>
-            </div>
-          </dl>
           {restaurant ? (
-            <fieldset className="rounded-lg border p-3">
-              <legend className="px-1 font-semibold">{isTaxInvoice ? "وسيلة الدفع" : "وسيلة الدفع (تسجيل Staging فقط)"}</legend>
-              <div className="mt-2 flex gap-2">
-                {([["cash", "كاش"], ["network", "شبكة"]] as const).map(([id, label]) => (
+            <fieldset className="space-y-3">
+              <legend className="sr-only">{isTaxInvoice ? "وسيلة الدفع" : "وسيلة الدفع (تسجيل Staging فقط)"}</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {([["cash", "كاش", Banknote], ["network", "شبكة", CreditCard]] as const).map(([id, label, Icon]) => (
                   <Button key={id} type="button" variant={method === id ? "secondary" : "outline"}
-                    className={"min-h-12 flex-1 gap-2 border-2 " + (method === id
+                    className={"h-14 gap-2 border-2 text-base " + (method === id
                       ? "border-primary bg-primary/10 font-bold text-foreground" : "border-border")}
-                    aria-pressed={method === id} disabled={busy || locked}
-                    onClick={() => setMethod(id)}>
-                    {method === id && <Check aria-hidden="true" className="size-5 text-primary" />}
+                    aria-pressed={method === id} aria-label={label} disabled={busy || locked}
+                    onClick={() => { setMethod(id); if (id === "network") confirmRef.current?.focus(); }}>
+                    {method === id ? <Check aria-hidden="true" className="size-5 text-primary" />
+                      : <Icon aria-hidden="true" className="size-5" />}
                     {label}
                   </Button>
                 ))}
               </div>
               {method === "cash" && (
-                <label className="mt-3 grid gap-1">المبلغ المستلم (ريال)
-                  <Input type="text" inputMode="decimal" aria-label="المبلغ النقدي المستلم"
-                    dir="ltr" className="min-h-12" value={receivedText}
-                    disabled={busy || locked} onChange={e => setReceivedText(e.target.value)} />
-                  {!allowedCash && <span role="alert" className="text-destructive">
-                    المبلغ المستلم يجب أن يكون على الأقل قيمة الفاتورة.
-                  </span>}
-                  {allowedCash && <span>الباقي: {formatPreviewAmount(received! - quote.totals.grossHalalas)}</span>}
-                </label>
+                <div className="grid gap-2 rounded-xl border p-3">
+                  <label className="grid gap-1 font-medium">المبلغ المستلم من العميل (ريال)
+                    <Input type="text" inputMode="decimal" aria-label="المبلغ النقدي المستلم"
+                      dir="ltr" autoFocus onFocus={event => event.currentTarget.select()}
+                      className="h-14 text-center text-2xl font-bold tabular-nums" value={receivedText}
+                      disabled={busy || locked} onChange={e => setReceivedText(e.target.value)} />
+                  </label>
+                  <div role="group" aria-label="مبالغ سريعة" className="flex flex-wrap gap-2">
+                    {quickCash.map((value) => (
+                      <Button key={value} type="button" variant="outline"
+                        className={"min-h-12 flex-1 tabular-nums " + (received === value ? "border-primary bg-primary/10 font-bold" : "")}
+                        disabled={busy || locked}
+                        onClick={() => { setReceivedText((value / 100).toFixed(2)); confirmRef.current?.focus(); }}>
+                        {value === due ? "المبلغ بالضبط" : (value / 100).toLocaleString("en-US")}
+                      </Button>
+                    ))}
+                  </div>
+                  {!allowedCash ? (
+                    <span role="alert" className="text-destructive">
+                      المبلغ المستلم أقل من المطلوب.
+                    </span>
+                  ) : (
+                    <div className={"flex items-center justify-between rounded-lg p-3 " + (change! > 0 ? "bg-amber-100 text-amber-950 dark:bg-amber-900/40 dark:text-amber-50" : "bg-muted")}>
+                      <span className="font-bold">الباقي للعميل</span>
+                      <span className="text-2xl font-extrabold tabular-nums">{formatPreviewAmount(change!)}</span>
+                    </div>
+                  )}
+                </div>
               )}
             </fieldset>
           ) : (
@@ -276,22 +276,67 @@ export function PosFinancialCheckout({
               لا يدخل درج المطعم.
             </p>
           )}
-        </section>
-        {failed && <p role="alert" className="shrink-0 rounded-lg border p-2 text-sm text-destructive">{failed}</p>}
-        <DialogFooter className="!static !mx-0 !mb-0 !shrink-0 !border-t !bg-popover !px-0 !pt-3 !pb-0">
-          <Button type="button" variant="outline" className="min-h-12"
+          <details className="group rounded-lg border">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-3 font-semibold">
+              تفاصيل الفاتورة ({quote.lines.length} سطر)
+              <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open:rotate-180" />
+            </summary>
+            <section aria-label={isTaxInvoice ? "مراجعة الفاتورة النهائية" : "مراجعة الفاتورة النهائية التجريبية"}
+              className="space-y-3 border-t p-3">
+              <p role="status" className="text-xs text-muted-foreground">
+                {isTaxInvoice ? "فاتورة ضريبية مبسطة — يتم إصدارها برقم تسلسلي ورمز QR" : "فاتورة تجريبية — غير ضريبية — لا يوجد ربط بجهاز دفع أو Moyasar أو ZATCA."}
+                {" · "}{isTaxInvoice ? `الأسعار والضريبة والخصومات من السيرفر، نسخة المنيو ${quote.revision}.` : `الأسعار الشاملة والضريبة والخصومات من سيرفر Staging، نسخة المنيو ${quote.revision}.`}
+              </p>
+              <table className="w-full table-fixed text-xs sm:text-sm">
+                <thead><tr className="text-muted-foreground">
+                  <th className="w-[46%] pb-1 text-right font-medium">الصنف</th>
+                  <th className="w-[12%] pb-1 text-right font-medium">العدد</th>
+                  <th className="w-[20%] pb-1 text-right font-medium">الخصم</th>
+                  <th className="w-[22%] pb-1 text-right font-medium">الشامل</th>
+                </tr></thead>
+                <tbody>
+                  {quote.lines.map(line => (
+                    <tr key={line.id} className="border-t">
+                      <td className="break-words py-1.5">{line.parentLineId ? "↳ " : ""}{line.name} · {line.variantLabel}</td>
+                      <td className="py-1.5 tabular-nums">{line.quantity}</td>
+                      <td className="py-1.5 tabular-nums">{formatPreviewAmount(line.lineDiscountHalalas + line.invoiceDiscountPartHalalas)}</td>
+                      <td className="py-1.5 font-semibold tabular-nums">{formatPreviewAmount(line.grossHalalas)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <dl className="grid gap-1 border-t pt-2 tabular-nums">
+                <div className="flex justify-between"><dt>قبل الخصم</dt>
+                  <dd>{formatPreviewAmount(quote.totals.beforeDiscountHalalas)}</dd></div>
+                <div className="flex justify-between"><dt>الخصم</dt>
+                  <dd>{formatPreviewAmount(quote.totals.totalDiscountHalalas)}</dd></div>
+                <div className="flex justify-between"><dt>الصافي بدون الضريبة</dt>
+                  <dd>{formatPreviewAmount(quote.totals.netHalalas)}</dd></div>
+                <div className="flex justify-between"><dt>الضريبة المضمنة 15%</dt>
+                  <dd>{formatPreviewAmount(quote.totals.vatHalalas)}</dd></div>
+                <div className="flex justify-between font-bold">
+                  <dt>المستحق شامل الضريبة</dt>
+                  <dd>{formatPreviewAmount(quote.totals.grossHalalas)}</dd>
+                </div>
+              </dl>
+            </section>
+          </details>
+        </form>
+        {failed && <p role="alert" className="shrink-0 rounded-lg border border-destructive/40 bg-destructive/5 p-2 text-sm text-destructive">{failed}</p>}
+        <DialogFooter className="!static !mx-0 !mb-0 !shrink-0 !border-t !bg-popover !px-0 !pt-3 !pb-0 gap-2">
+          <Button type="button" variant="outline" className="min-h-14"
             disabled={busy} onClick={() => void handleBack()}>رجوع للسلة</Button>
           {!menuConflict && locked && (
-            <Button type="button" variant="outline" className="min-h-12" disabled={busy}
+            <Button type="button" variant="outline" className="min-h-14" disabled={busy}
               onClick={() => {
                 const current = attempt.current ?? readPending();
                 if (current) void settlePending(current);
               }}>إلغاء المحاولة</Button>
           )}
-          {!menuConflict && <Button type="button" className="min-h-14"
-            disabled={!allowed} onClick={() => void confirm()}>
-            {busy ? "جار حفظ الفاتورة..." : locked
-              ? "إعادة المحاولة" : isTaxInvoice ? "تأكيد البيع وإصدار الفاتورة" : "تأكيد البيع وإصدار الفاتورة التجريبية"}
+          {!menuConflict && <Button ref={confirmRef} type="submit" form="pos-pay-form" className="min-h-14 flex-1 gap-2 text-base font-bold"
+            disabled={!allowed}>
+            {busy && <Loader2 aria-hidden="true" className="size-5 animate-spin" />}
+            {confirmLabel}
           </Button>}
         </DialogFooter>
       </DialogContent>
