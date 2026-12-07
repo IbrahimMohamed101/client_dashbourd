@@ -29,6 +29,7 @@ import { PosFinancialCheckout } from "./PosFinancialCheckout";
 import { PosInvoiceReceipt } from "./PosInvoiceReceipt";
 import { PosDiscountEditor } from "./PosDiscountEditor";
 import { readAutoPrint } from "./posPrintSettings";
+import { computeBestSellers, rememberIssuedSale, useRecentInvoices } from "./posBestSellers";
 import { toPosDiscount, type PosDiscountInput } from "./posDiscountMath";
 import { fetchFinancialQuote, type PosFinanceQuote, type PosFinanceQuoteRequest, type PosInvoice } from "./financialApi";
 import { validateFinancialQuote } from "./financialReview";
@@ -289,6 +290,8 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   const [openDiscounts, setOpenDiscounts] = useState<Record<string, boolean>>({});
   const [invoiceDiscountOpen, setInvoiceDiscountOpen] = useState(false);
   const [flashProductId, setFlashProductId] = useState<string | null>(null);
+  const [salesSeen, setSalesSeen] = useState(0);
+  const recentInvoices = useRecentInvoices(salesSeen);
   const searchRef = useRef<HTMLInputElement>(null);
   const cartScrollRef = useRef<HTMLDivElement>(null);
 
@@ -657,6 +660,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   }
 
   const channelLabel = channels.find((item) => item.id === channel)?.label ?? channel;
+  const bestSellers = computeBestSellers(recentInvoices, products, channel);
   const restaurantChannel = channel === "restaurant";
   const quantityInCart = new Map<string, number>();
   for (const line of cart) {
@@ -762,6 +766,27 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
             </Button>
           </div>
         </section>
+      )}
+      {bestSellers.length > 0 && !searchTerm && (
+        <div role="group" aria-label="الأكثر مبيعًا"
+          className="flex min-w-0 shrink-0 items-center gap-2 overflow-x-auto border-b bg-card px-2 py-1.5">
+          <span className="shrink-0 px-1 text-sm font-bold text-primary">الأكثر مبيعًا</span>
+          {bestSellers.map(({ product: item, variant }) => {
+            const price = variant.prices[channel];
+            return (
+              <Button key={item.id + ":" + variant.id} type="button" variant="outline"
+                className="min-h-12 shrink-0 gap-2 rounded-full border-primary/40 bg-card px-4 font-semibold"
+                disabled={staleCart || price == null}
+                title="إضافة مباشرة بدون إضافات"
+                onClick={() => applySelection({ product: item, variant, addons: [] })}>
+                {item.name}{item.variants.length > 1 ? " · " + variant.label : ""}
+                {price != null && (
+                  <span className="text-xs font-normal text-muted-foreground tabular-nums">{formatPreviewAmount(price)}</span>
+                )}
+              </Button>
+            );
+          })}
+        </div>
       )}
       <div className="grid min-h-0 flex-1 gap-2 overflow-hidden p-2 md:grid-cols-[minmax(0,1fr)_minmax(22.5rem,25rem)]">
         <section
@@ -1171,6 +1196,8 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
           onSale={invoice => {
             setCheckoutOpen(false);
             setIssuedInvoice({ ...invoice, autoPrint: readAutoPrint() });
+            rememberIssuedSale(invoice);
+            setSalesSeen((count) => count + 1);
             setCart([]);
             setCartRevision(catalog.revision);
             setUndoState(null);
