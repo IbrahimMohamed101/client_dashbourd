@@ -2,6 +2,7 @@ import api from "@/lib/apis";
 import { normalizeOperationsQueueItem } from "@/lib/operationsBoard";
 import type {
   DashboardOpsActionRequest,
+  DeliveryAddonBalance,
   DashboardOpsActionResponse,
   DashboardOpsListResponse,
   QueueAction,
@@ -35,6 +36,58 @@ const firstString = (...values: unknown[]) => {
 const asNumber = (value: unknown) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+};
+
+const asCount = (value: unknown) => {
+  const parsed = asNumber(value);
+  return parsed !== null && parsed >= 0 ? Math.floor(parsed) : 0;
+};
+
+export const normalizeDeliveryAddons = (value: unknown): DeliveryAddonBalance[] => {
+  if (!Array.isArray(value)) return [];
+  return value.reduce<DeliveryAddonBalance[]>((rows, entry) => {
+    const row = asRecord(entry);
+    const balanceBucketId = asString(row?.balanceBucketId);
+    if (!row || !balanceBucketId) return rows;
+    const labelI18n = asRecord(row.labelI18n);
+    rows.push({
+      addonPlanId: asString(row.addonPlanId),
+      balanceBucketId,
+      label: firstString(row.label, labelI18n?.ar, labelI18n?.en) || "إضافة",
+      labelI18n: labelI18n
+        ? { ar: asString(labelI18n.ar) || "", en: asString(labelI18n.en) || "" }
+        : null,
+      category: asString(row.category),
+      quantityPerDay: Math.max(1, asCount(row.quantityPerDay)),
+      totalQty: asCount(row.totalQty),
+      remainingQty: asCount(row.remainingQty),
+      reservedQty: asCount(row.reservedQty),
+      consumedQty: asCount(row.consumedQty),
+      todayReservedQty: asCount(row.todayReservedQty),
+      todayConsumedQty: asCount(row.todayConsumedQty),
+      canDeduct: row.canDeduct === true,
+      blockReason: asString(row.blockReason),
+      blockReasonAr: asString(row.blockReasonAr),
+    });
+    return rows;
+  }, []);
+};
+
+export const deductCourierDeliveryAddon = async ({
+  subscriptionDayId,
+  balanceBucketId,
+}: {
+  subscriptionDayId: string;
+  balanceBucketId: string;
+}) => {
+  const response = await api.post<{
+    status: boolean;
+    data?: { deducted?: boolean; alreadyDeducted?: boolean; deductedQty?: number };
+  }>(
+    `/api/courier/subscription-days/${encodeURIComponent(subscriptionDayId)}/addons/deduct`,
+    { balanceBucketId }
+  );
+  return response.data?.data ?? {};
 };
 
 const toItems = (response: CourierDeliveryResponse): unknown[] => {
@@ -255,6 +308,7 @@ const normalizeCourierItem = (item: unknown): UnifiedQueueItem => {
     ...normalized,
     orderNumber: asString(record.orderNumber),
     subscriptionDayId: asString(record.subscriptionDayId),
+    deliveryAddons: source === "subscription" ? normalizeDeliveryAddons(record.deliveryAddons) : [],
     context: {
       ...normalized.context,
       date: scheduledDate,

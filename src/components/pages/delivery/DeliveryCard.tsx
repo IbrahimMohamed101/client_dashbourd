@@ -18,6 +18,7 @@ import type {
   UnifiedQueueItem,
 } from "@/types/dashboardOpsTypes";
 import { getBadgeClasses } from "@/types/dashboardOpsTypes";
+import { DeliveryAddonBalances } from "./DeliveryAddonBalances";
 import { DeliveryTimeline } from "./DeliveryTimeline";
 
 type ButtonVariant =
@@ -287,6 +288,14 @@ export function DeliveryCard({
           </p>
         )}
       </div>
+
+      {item.deliveryAddons?.length ? (
+        <DeliveryAddonBalances
+          subscriptionDayId={item.subscriptionDayId || item.entityId}
+          customerName={item.customer.name}
+          addons={item.deliveryAddons}
+        />
+      ) : null}
 
       <div className="flex-1" />
 
