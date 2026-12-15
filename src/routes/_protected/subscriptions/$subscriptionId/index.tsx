@@ -29,6 +29,8 @@ import { ToastMessage } from "@/components/global/ToastMessage";
 import { SubscriptionStackingOverview } from "@/components/pages/subscriptions/SubscriptionStackingOverview";
 import { SubscriptionInvoiceDialog } from "@/components/pages/subscriptions/invoice/SubscriptionInvoiceDialog";
 import { hasEntitlementBatches } from "@/lib/subscriptionStackingPresentation";
+import { AddonPurchaseSection } from "@/components/pages/subscriptions/details/addon-purchase/AddonPurchaseSection";
+import { ADDON_PURCHASE_ROLES } from "@/lib/subscriptionAddonPurchase";
 
 export const Route = createFileRoute(
   "/_protected/subscriptions/$subscriptionId/"
@@ -53,6 +55,10 @@ function SubscriptionDetailsPage() {
   const subscription = response.data;
   const isSuperadmin = user?.role === "superadmin";
   const isStacked = hasEntitlementBatches(subscription);
+  const canSellAddonSubscription =
+    subscription.status === "active" &&
+    !isStacked &&
+    (ADDON_PURCHASE_ROLES as readonly string[]).includes(String(user?.role ?? ""));
   const { mutateAsync: unfreezeSubscription } =
     useUnfreezeSubscriptionMutation();
 
@@ -178,6 +184,10 @@ function SubscriptionDetailsPage() {
           عرض وطباعة الفاتورة
         </Button>
       </section>
+
+      {canSellAddonSubscription ? (
+        <AddonPurchaseSection subscriptionId={subscription._id} />
+      ) : null}
 
       <SubscriptionStackingOverview subscription={subscription} />
 
