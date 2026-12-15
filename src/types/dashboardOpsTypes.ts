@@ -161,6 +161,25 @@ export interface OperationAddonPlan {
   products?: Array<{ productId: string; name: string; nameI18n?: LocalizedText | null }>;
 }
 
+/** Add-on balance shown on the delivery board (snacks, juice, salad, ...). */
+export interface DeliveryAddonBalance {
+  addonPlanId?: string | null;
+  balanceBucketId: string | null;
+  label: string;
+  labelI18n?: LocalizedText | null;
+  category?: string | null;
+  quantityPerDay: number;
+  totalQty: number;
+  remainingQty: number;
+  reservedQty: number;
+  consumedQty: number;
+  todayReservedQty: number;
+  todayConsumedQty: number;
+  canDeduct: boolean;
+  blockReason?: string | null;
+  blockReasonAr?: string | null;
+}
+
 export interface KitchenV2 {
   version: "v2";
   purpose?: "meal_preparation" | string;
@@ -276,6 +295,8 @@ export interface OperationItem {
   kitchen?: KitchenV2 | null;
   /** Purchased addon plans; not necessarily selected for today's delivery. */
   addonPlans?: OperationAddonPlan[];
+  /** Subscription add-on balances for the delivery board (courier list). */
+  deliveryAddons?: DeliveryAddonBalance[];
   allowedActions: OperationAction[];
   timestamps: {
     createdAt: string | null;
