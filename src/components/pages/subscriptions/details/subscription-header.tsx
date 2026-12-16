@@ -111,7 +111,7 @@ export function SubscriptionHeader({
             الجدول الزمني
           </Button>
 
-          {onSkip && subscription.status === "active" && (
+          {onSkip && subscription.status === "active" && !hasBatches && (
             <Button variant="outline" size="sm" className="bg-background" onClick={onSkip}>
               <CalendarX2Icon className="mr-2 ml-1 size-4" />
               تخطي أيام
