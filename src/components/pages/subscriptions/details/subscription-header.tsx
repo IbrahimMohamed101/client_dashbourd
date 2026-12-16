@@ -114,7 +114,7 @@ export function SubscriptionHeader({
           {onSkip && subscription.status === "active" && (
             <Button variant="outline" size="sm" className="bg-background" onClick={onSkip}>
               <CalendarX2Icon className="mr-2 ml-1 size-4" />
-              تخطي يوم
+              تخطي أيام
             </Button>
           )}
 
