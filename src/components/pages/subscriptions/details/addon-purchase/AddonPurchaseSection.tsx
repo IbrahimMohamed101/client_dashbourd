@@ -17,13 +17,15 @@ import { AddonPurchaseDialog } from "./AddonPurchaseDialog";
 
 interface AddonPurchaseSectionProps {
   subscriptionId: string;
+  /** Container (multi-package) subscription: balance is deducted by hand from the delivery board. */
+  isStacked?: boolean;
 }
 
 /**
  * Sell an add-on subscription (salad / juice / snack ...) on top of the active
  * base subscription, and show what the customer already has left.
  */
-export function AddonPurchaseSection({ subscriptionId }: AddonPurchaseSectionProps) {
+export function AddonPurchaseSection({ subscriptionId, isStacked = false }: AddonPurchaseSectionProps) {
   const { data, isLoading, isError, refetch, isFetching } =
     useSubscriptionAddonPurchaseOptionsQuery(subscriptionId);
   const [open, setOpen] = useState(false);
@@ -56,6 +58,11 @@ export function AddonPurchaseSection({ subscriptionId }: AddonPurchaseSectionPro
             <p className="mt-1 text-sm text-muted-foreground">
               أضف سلطة أو عصير أو سناك لمدة محددة على نفس الاشتراك، ويُخصم الرصيد تلقائيًا مع الوجبات.
             </p>
+            {isStacked ? (
+              <p className="mt-2 text-xs font-medium text-amber-700">
+                اشتراك مجمع: الرصيد بيتخصم يدويًا من لوحة التوصيل بعد قفل طلب اليوم.
+              </p>
+            ) : null}
           </div>
         </div>
         <Button

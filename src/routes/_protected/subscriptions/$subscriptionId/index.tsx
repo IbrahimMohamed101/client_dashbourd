@@ -58,7 +58,6 @@ function SubscriptionDetailsPage() {
   const isStacked = hasEntitlementBatches(subscription);
   const canSellAddonSubscription =
     subscription.status === "active" &&
-    !isStacked &&
     (ADDON_PURCHASE_ROLES as readonly string[]).includes(String(user?.role ?? ""));
   const { mutateAsync: unfreezeSubscription } =
     useUnfreezeSubscriptionMutation();
@@ -189,7 +188,7 @@ function SubscriptionDetailsPage() {
       </section>
 
       {canSellAddonSubscription ? (
-        <AddonPurchaseSection subscriptionId={subscription._id} />
+        <AddonPurchaseSection subscriptionId={subscription._id} isStacked={isStacked} />
       ) : null}
 
       <SubscriptionStackingOverview subscription={subscription} />
