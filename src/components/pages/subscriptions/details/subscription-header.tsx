@@ -9,6 +9,7 @@ import {
   PauseIcon,
   PlayIcon,
   ReceiptText,
+  CalendarX2Icon,
 } from "lucide-react";
 import type { Subscription } from "@/types/subscriptionTypes";
 import { hasEntitlementBatches } from "@/lib/subscriptionStackingPresentation";
@@ -20,6 +21,7 @@ interface SubscriptionHeaderProps {
   onExtend: () => void;
   onCancel: () => void;
   onUnfreeze: () => void;
+  onSkip?: () => void;
   onInvoice?: () => void;
 }
 
@@ -29,6 +31,7 @@ export function SubscriptionHeader({
   onExtend,
   onCancel,
   onUnfreeze,
+  onSkip,
   onInvoice,
 }: SubscriptionHeaderProps) {
   const isCanceled = subscription.status === "canceled";
@@ -107,6 +110,13 @@ export function SubscriptionHeader({
             <CalendarIcon className="mr-2 ml-1 size-4" />
             الجدول الزمني
           </Button>
+
+          {onSkip && subscription.status === "active" && (
+            <Button variant="outline" size="sm" className="bg-background" onClick={onSkip}>
+              <CalendarX2Icon className="mr-2 ml-1 size-4" />
+              تخطي أيام
+            </Button>
+          )}
 
           {!isCanceled && !isExpired && !hasBatches && (
             <>

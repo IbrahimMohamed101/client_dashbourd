@@ -22,6 +22,7 @@ import {
 } from "@/components/pages/subscriptions/details/subscription-details-cards";
 
 import { FreezeModal } from "@/components/pages/subscriptions/details/modals/freeze-modal";
+import { SkipDayModal } from "@/components/pages/subscriptions/details/modals/skip-day-modal";
 import { ExtendModal } from "@/components/pages/subscriptions/details/modals/extend-modal";
 import { CancelModal } from "@/components/pages/subscriptions/details/modals/cancel-modal";
 import { RefundSettlementModal } from "@/components/pages/subscriptions/details/modals/refund-settlement-modal";
@@ -63,6 +64,7 @@ function SubscriptionDetailsPage() {
     useUnfreezeSubscriptionMutation();
 
   const [isFreezeModalOpen, setIsFreezeModalOpen] = useState(false);
+  const [isSkipModalOpen, setIsSkipModalOpen] = useState(false);
   const [isExtendModalOpen, setIsExtendModalOpen] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [isRefundSettlementOpen, setIsRefundSettlementOpen] = useState(false);
@@ -86,6 +88,7 @@ function SubscriptionDetailsPage() {
         onExtend={() => setIsExtendModalOpen(true)}
         onCancel={() => setIsCancelModalOpen(true)}
         onUnfreeze={handleUnfreeze}
+        onSkip={() => setIsSkipModalOpen(true)}
         onInvoice={() => setIsInvoiceOpen(true)}
       />
 
@@ -209,6 +212,11 @@ function SubscriptionDetailsPage() {
         subscriptionId={subscription._id}
         isOpen={isFreezeModalOpen}
         onClose={() => setIsFreezeModalOpen(false)}
+      />
+      <SkipDayModal
+        subscriptionId={subscription._id}
+        isOpen={isSkipModalOpen}
+        onClose={() => setIsSkipModalOpen(false)}
       />
       <ExtendModal
         subscriptionId={subscription._id}
