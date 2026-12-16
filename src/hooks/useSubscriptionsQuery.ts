@@ -13,6 +13,8 @@ import {
   fetchSubscriptionManualDeductions,
   fetchSubscriptionLifecycle,
   fetchSubscriptionAddonEntitlements,
+  skipSubscriptionDay,
+  unskipSubscriptionDay,
 } from "@/utils/fetchSubscriptionsData";
 import {
   queryOptions,
@@ -212,5 +214,33 @@ export const useManualDeductSubscriptionMutation = () => {
         queryKey: ["subscription-manual-deductions", variables.id],
       });
     },
+  });
+};
+
+const invalidateSubscriptionDayQueries = (
+  queryClient: ReturnType<typeof useQueryClient>,
+  id: string
+) => {
+  queryClient.invalidateQueries({ queryKey: ["subscription-details", id] });
+  queryClient.invalidateQueries({ queryKey: ["subscriptions-list"] });
+};
+
+export const useSkipSubscriptionDayMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, date }: { id: string; date: string }) =>
+      skipSubscriptionDay(id, date),
+    onSuccess: (_, variables) =>
+      invalidateSubscriptionDayQueries(queryClient, variables.id),
+  });
+};
+
+export const useUnskipSubscriptionDayMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, date }: { id: string; date: string }) =>
+      unskipSubscriptionDay(id, date),
+    onSuccess: (_, variables) =>
+      invalidateSubscriptionDayQueries(queryClient, variables.id),
   });
 };
