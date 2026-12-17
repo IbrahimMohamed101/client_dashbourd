@@ -36,6 +36,7 @@ const menuProductSchema = z
       .string({ message: "التصنيف مطلوب" })
       .min(1, "التصنيف مطلوب"),
     key: optionalGeneratedKey,
+    catalogItemId: z.string().trim().optional().default(""),
     itemType: z.string().trim().optional().default("product"),
     name: z.object({
       ar: z

@@ -15,14 +15,24 @@ import {
   useMenuProductsQuery,
   useToggleMenuProductAvailabilityMutation,
 } from "@/hooks/useMenuQuery";
-import type { MenuProduct, MenuProductListParams } from "@/types/menuTypes";
+import type {
+  MenuNutritionFilter,
+  MenuProduct,
+  MenuProductListParams,
+} from "@/types/menuTypes";
 import { CatalogNutritionTab } from "../catalog-items/CatalogNutritionTab";
 import { getProductColumns } from "../menu-columns";
 
 type CategoryFilter = string | "all";
+type NutritionFilter = MenuNutritionFilter | "all";
 
 export function MenuProductsTab({ canWrite = true }: { canWrite?: boolean }) {
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  const [nutritionFilter, setNutritionFilter] =
+    useState<NutritionFilter>("all");
+  // Cheap query used only for the per-status counts shown in the filter.
+  const { data: summaryData } = useMenuProductsQuery({ page: 1, limit: 1 });
+  const summary = summaryData?.nutritionSummary;
   const { data: categoriesData } = useMenuCategoriesQuery({ limit: 100 });
   const toggleAvailability = useToggleMenuProductAvailabilityMutation();
   const duplicateProduct = useDuplicateMenuProductMutation();
@@ -55,8 +65,39 @@ export function MenuProductsTab({ canWrite = true }: { canWrite?: boolean }) {
         buildQueryParams={(params) => ({
           ...params,
           categoryId: categoryFilter !== "all" ? categoryFilter : undefined,
+          nutritionStatus:
+            nutritionFilter !== "all" ? nutritionFilter : undefined,
         })}
         renderToolbarFilters={(resetPagination) => (
+          <>
+          <Select
+            value={nutritionFilter}
+            onValueChange={(value) => {
+              setNutritionFilter(value as NutritionFilter);
+              resetPagination();
+            }}
+          >
+            <SelectTrigger className="w-full md:w-60">
+              <SelectValue placeholder="حالة التغذية" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="all">كل حالات التغذية</SelectItem>
+                <SelectItem value="needs_data">
+                  ناقص (الكل){summary ? ` · ${summary.missing + summary.incomplete}` : ""}
+                </SelectItem>
+                <SelectItem value="missing">
+                  بدون سجل{summary ? ` · ${summary.missing}` : ""}
+                </SelectItem>
+                <SelectItem value="incomplete">
+                  سجل ببيانات ناقصة{summary ? ` · ${summary.incomplete}` : ""}
+                </SelectItem>
+                <SelectItem value="complete">
+                  فيه سجل مكتمل{summary ? ` · ${summary.complete}` : ""}
+                </SelectItem>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
           <Select
             value={categoryFilter}
             onValueChange={(value) => {
@@ -78,6 +119,7 @@ export function MenuProductsTab({ canWrite = true }: { canWrite?: boolean }) {
               </SelectGroup>
             </SelectContent>
           </Select>
+          </>
         )}
       />
       <CatalogNutritionTab canWrite={canWrite} />

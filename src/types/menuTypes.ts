@@ -315,6 +315,31 @@ export interface WeightPricingDescriptor {
   choices: WeightPricingChoice[];
 }
 
+export type MenuNutritionStatus = "missing" | "incomplete" | "complete";
+/** Product list filter; "needs_data" = missing + incomplete. */
+export type MenuNutritionFilter = MenuNutritionStatus | "needs_data";
+
+export interface MenuProductNutritionSummary {
+  missing: number;
+  incomplete: number;
+  complete: number;
+  total: number;
+}
+
+export interface MenuProductCatalogItemSummary {
+  id: string;
+  key: string;
+  nameI18n: LocalizedText;
+  itemKind: string;
+  nutrition: {
+    calories?: number;
+    proteinGrams?: number;
+    carbsGrams?: number;
+    fatGrams?: number;
+  };
+  autoCreated?: boolean;
+}
+
 export interface MenuProduct {
   id: string;
   categoryId?: string;
@@ -339,6 +364,8 @@ export interface MenuProduct {
   availableFor?: string[];
   branchAvailability?: string[];
   catalogItemId?: string | null;
+  nutritionStatus?: MenuNutritionStatus;
+  catalogItem?: MenuProductCatalogItemSummary | null;
   ui?: {
     cardVariant?: MenuProductCardVariant;
     cardSize?: MenuProductCardSize;
@@ -353,7 +380,9 @@ export interface MenuProduct {
   updatedAt?: string;
 }
 
-export type MenuProductsResponse = PaginatedResponse<MenuProduct>;
+export type MenuProductsResponse = PaginatedResponse<MenuProduct> & {
+  nutritionSummary?: MenuProductNutritionSummary;
+};
 
 export interface MenuProductMutationResponse {
   status: boolean;
@@ -436,6 +465,8 @@ export interface CreateMenuProductPayload {
   availableFor?: string[];
   branchAvailability?: string[];
   catalogItemId?: string | null;
+  /** Set false to skip the empty nutrition record normally created and linked automatically. */
+  autoCreateCatalogItem?: boolean;
   ui?: {
     cardVariant?: MenuProductCardVariant;
     cardSize?: MenuProductCardSize;
@@ -545,6 +576,7 @@ export interface UpdateMenuOptionGroupPayload {
 export interface MenuOption {
   id: string;
   groupId: string;
+  catalogItemId?: string | null;
   key: string;
   name: LocalizedText;
   description?: LocalizedText;
@@ -584,6 +616,7 @@ export interface MenuOptionDetail extends MenuOption {
 export interface CreateMenuOptionPayload {
   groupId: string;
   key?: string;
+  catalogItemId?: string | null;
   name: LocalizedText;
   description?: LocalizedText;
   imageUrl?: string;
@@ -606,6 +639,7 @@ export interface CreateMenuOptionPayload {
 
 export interface UpdateMenuOptionPayload {
   groupId?: string;
+  catalogItemId?: string | null;
   name?: LocalizedText;
   description?: LocalizedText;
   imageUrl?: string;
@@ -758,6 +792,7 @@ export interface MenuProductListParams extends MenuListParams {
   categoryId?: string;
   pricingModel?: PricingModel;
   itemType?: string;
+  nutritionStatus?: MenuNutritionFilter;
 }
 
 export interface MenuOptionListParams extends MenuListParams {

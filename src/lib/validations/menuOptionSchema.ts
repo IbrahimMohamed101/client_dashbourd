@@ -20,6 +20,7 @@ const menuOptionSchema = z.object({
     .string({ message: "مجموعة الخيارات مطلوبة" })
     .min(1, "مجموعة الخيارات مطلوبة"),
   key: optionalGeneratedKey,
+  catalogItemId: z.string().trim().optional().default(""),
   name: z.object({
     ar: z
       .string({ message: "الاسم بالعربية مطلوب" })

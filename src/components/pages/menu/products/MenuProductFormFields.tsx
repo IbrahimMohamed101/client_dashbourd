@@ -34,6 +34,7 @@ import {
   useMenuCategoryDetailQuery,
 } from "@/hooks/useMenuQuery";
 import { MENU_PRODUCT_CARD_SIZE_OPTIONS } from "@/constants/menuCatalog";
+import { CatalogItemField } from "@/components/pages/menu/catalog-items/CatalogItemField";
 import type { MenuCategory, MenuProduct } from "@/types/menuTypes";
 import {
   deriveWeightPricingFormMode,
@@ -401,6 +402,17 @@ export function MenuProductFormFields({ form, isEdit, initialProduct }: Props) {
           ) : null}
         </CardContent>
       </Card>
+
+      <CatalogItemField
+        value={form.watch("catalogItemId") ?? ""}
+        onChange={(id) =>
+          form.setValue("catalogItemId", id, { shouldDirty: true })
+        }
+        persistedId={initialProduct?.catalogItemId ?? ""}
+        defaultName={form.watch("name")}
+        defaultKind="product"
+        entityLabel="المنتج"
+      />
 
       <Card>
         <CardHeader>

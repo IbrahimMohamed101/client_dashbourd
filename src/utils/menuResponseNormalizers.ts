@@ -509,6 +509,8 @@ function normalizeProduct(raw: any): MenuProduct {
     availableFor: normalizeAvailableForFromApi(raw.availableFor ?? raw.available_for),
     branchAvailability: raw.branchAvailability ?? raw.branch_availability ?? raw.branchIds ?? [],
     catalogItemId: idFromRef(raw.catalogItemId ?? raw.catalog_item_id) || null,
+    nutritionStatus: raw.nutritionStatus ?? undefined,
+    catalogItem: raw.catalogItem ?? null,
     ui: {
       cardVariant: raw.ui?.cardVariant ?? raw.ui?.card_variant ?? raw.cardVariant ?? raw.card_variant ?? "standard",
       cardSize: raw.ui?.cardSize ?? raw.ui?.card_size ?? raw.cardSize ?? raw.card_size ?? "medium",
@@ -529,6 +531,7 @@ export function normalizeProductsResponse(raw: any): MenuProductsResponse {
   return {
     status: raw.status ?? true,
     data: toPaginatedResponse(raw, items),
+    nutritionSummary: raw.data?.nutritionSummary ?? raw.nutritionSummary,
   };
 }
 
@@ -809,6 +812,7 @@ function normalizeOption(raw: any): MenuOption {
       en: raw.description?.en ?? raw.descriptionEn ?? raw.description_en ?? "",
     },
     imageUrl: raw.imageUrl ?? raw.image ?? "",
+    catalogItemId: idFromRef(raw.catalogItemId ?? raw.catalog_item_id) || null,
     extraPriceHalala: raw.extraPriceHalala ?? raw.extra_price_halala ?? raw.extraPrice ?? 0,
     extraWeightUnitGrams: raw.extraWeightUnitGrams ?? raw.extra_weight_unit_grams ?? undefined,
     extraWeightPriceHalala: raw.extraWeightPriceHalala ?? raw.extra_weight_price_halala ?? undefined,

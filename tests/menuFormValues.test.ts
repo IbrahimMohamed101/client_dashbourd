@@ -10,6 +10,7 @@ import { test } from "vitest";
 test("menuFormValues.test", () => {
   assert.deepEqual(getMenuProductFormValues(), {
     categoryId: "",
+    catalogItemId: "",
     key: "",
     itemType: "product",
     pricingModel: "fixed",
@@ -62,6 +63,7 @@ test("menuFormValues.test", () => {
     } as never),
     {
       categoryId: "category-1",
+      catalogItemId: "",
       key: "grilled-chicken",
       itemType: "basic_meal",
       pricingModel: "per_100g",
@@ -108,6 +110,7 @@ test("menuFormValues.test", () => {
     } as never),
     {
       categoryId: "category-2",
+      catalogItemId: "",
       key: "legacy-product",
       itemType: "drink",
       pricingModel: "fixed",
@@ -159,6 +162,7 @@ test("menuFormValues.test", () => {
 
   assert.deepEqual(getMenuOptionFormValues(), {
     groupId: "",
+    catalogItemId: "",
     key: "",
     name: { ar: "", en: "" },
     description: { ar: "", en: "" },

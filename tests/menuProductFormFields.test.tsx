@@ -13,6 +13,10 @@ import menuProductSchema, {
   type MenuProductSchemaType,
 } from "../src/lib/validations/menuProductSchema";
 
+vi.mock("@/components/pages/menu/catalog-items/CatalogItemField", () => ({
+  CatalogItemField: () => null,
+}));
+
 vi.mock("@/hooks/useMenuQuery", () => ({
   useMenuCategoriesQuery: () => ({
     data: {

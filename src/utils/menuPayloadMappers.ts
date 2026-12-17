@@ -232,6 +232,12 @@ function toOrdinaryProductPayload(
     payload.isCustomizable = data.isCustomizable;
   }
 
+  // Link to a nutrition record only when one is chosen; otherwise the backend
+  // creates an empty "incomplete" record for new products.
+  if (data.catalogItemId) {
+    payload.catalogItemId = data.catalogItemId;
+  }
+
   if (!includePricing) return payload;
 
   return {
@@ -291,6 +297,7 @@ export const toCreateMenuOptionPayload = (
   withOptionalKey(
     {
       groupId: data.groupId,
+      ...(data.catalogItemId ? { catalogItemId: data.catalogItemId } : {}),
       name: data.name,
       description: data.description,
       imageUrl: data.imageUrl,
@@ -316,6 +323,7 @@ export const toCreateMenuOptionPayload = (
 export const toUpdateMenuOptionPayload = (
   data: MenuOptionSchemaType
 ): UpdateMenuOptionPayload => ({
+  ...(data.catalogItemId ? { catalogItemId: data.catalogItemId } : {}),
   name: data.name,
   description: data.description,
   imageUrl: data.imageUrl,

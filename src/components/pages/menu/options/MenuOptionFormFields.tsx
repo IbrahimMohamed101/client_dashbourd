@@ -25,6 +25,7 @@ import type {
 } from "@/lib/validations/menuOptionSchema";
 import { useMenuOptionGroupsQuery } from "@/hooks/useMenuQuery";
 import type { MenuOptionGroup } from "@/types/menuTypes";
+import { CatalogItemField } from "@/components/pages/menu/catalog-items/CatalogItemField";
 
 interface Props {
   form: UseFormReturn<MenuOptionSchemaInput, unknown, MenuOptionSchemaType>;
@@ -237,6 +238,20 @@ export function MenuOptionFormFields({ form, isEdit }: Props) {
           </div>
         </CardContent>
       </Card>
+
+      <CatalogItemField
+        value={form.watch("catalogItemId") ?? ""}
+        onChange={(id) =>
+          form.setValue("catalogItemId", id, { shouldDirty: true })
+        }
+        persistedId={
+          isEdit ? (form.formState.defaultValues?.catalogItemId ?? "") : ""
+        }
+        defaultName={form.watch("name")}
+        defaultKind="other"
+        entityLabel="الخيار"
+        emptyHint="لم يُربط الخيار بسجل تغذية. اختر سجلًا موجودًا أو أنشئ واحدًا ليظهر للعميل بسعراته."
+      />
 
       <Card>
         <CardHeader>

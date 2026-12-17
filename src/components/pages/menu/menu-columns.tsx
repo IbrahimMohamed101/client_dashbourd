@@ -223,6 +223,28 @@ export const getProductColumns = ({
     },
   },
   {
+    id: "nutritionStatus",
+    header: "التغذية",
+    cell: ({ row }: CellContext<MenuProduct, unknown>) => {
+      const status =
+        row.original.nutritionStatus ??
+        (row.original.catalogItemId ? "incomplete" : "missing");
+      const calories = Number(row.original.catalogItem?.nutrition?.calories || 0);
+      if (status === "complete") {
+        return (
+          <Badge variant="secondary" title={`${calories} سعرة`}>
+            فيه سجل · {calories} سعرة
+          </Badge>
+        );
+      }
+      return (
+        <Badge variant="destructive">
+          {status === "missing" ? "ناقص · بدون سجل" : "ناقص · بيانات ناقصة"}
+        </Badge>
+      );
+    },
+  },
+  {
     accessorKey: "pricingModel",
     header: "التسعير",
     cell: ({ row }: CellContext<MenuProduct, unknown>) => {

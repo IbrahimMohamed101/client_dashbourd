@@ -12,6 +12,10 @@ import { getMenuProductFormValues } from "../src/utils/menuFormValues";
 const navigate = vi.fn();
 const invalidateQueries = vi.fn();
 
+vi.mock("@/components/pages/menu/catalog-items/CatalogItemField", () => ({
+  CatalogItemField: () => null,
+}));
+
 vi.mock("@tanstack/react-router", async () => {
   const actual = await vi.importActual<typeof import("@tanstack/react-router")>(
     "@tanstack/react-router"

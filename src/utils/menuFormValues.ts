@@ -108,6 +108,7 @@ export const getMenuProductFormValues = (
     product?.category
   ),
   key: product?.key ?? "",
+  catalogItemId: idFromRef(product?.catalogItemId),
   itemType:
     firstNonEmptyString(product?.itemType, product?.item_type, product?.type) ||
     "product",
@@ -150,6 +151,7 @@ export const getMenuOptionFormValues = (
 ): MenuOptionSchemaInput => ({
   groupId: idFromRef(option?.groupId),
   key: option?.key ?? "",
+  catalogItemId: idFromRef(option?.catalogItemId),
   name: option?.name ?? emptyLocalizedText,
   description: option?.description ?? emptyLocalizedText,
   imageUrl: option?.imageUrl ?? "",
@@ -175,6 +177,7 @@ export const getMenuOptionFormValues = (
 export const getMenuProductCreateDefaults = (): MenuProductSchemaInput => ({
   categoryId: "",
   key: "",
+  catalogItemId: "",
   itemType: "product",
   pricingModel: "fixed",
   name: emptyLocalizedText,

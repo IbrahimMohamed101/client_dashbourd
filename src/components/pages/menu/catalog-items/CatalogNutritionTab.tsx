@@ -19,8 +19,9 @@ import {
   updateCatalogItemNutrition,
 } from "@/utils/fetchCatalogItems";
 import type { CatalogItem, CatalogNutrition } from "@/types/catalogItemTypes";
+import { CATALOG_ITEMS_QUERY_KEY } from "./catalogItemQueryKeys";
 
-const QUERY_KEY = ["catalog-items", "nutrition"] as const;
+const QUERY_KEY = CATALOG_ITEMS_QUERY_KEY;
 
 const emptyNutrition = (): CatalogNutrition => ({
   calories: 0,
