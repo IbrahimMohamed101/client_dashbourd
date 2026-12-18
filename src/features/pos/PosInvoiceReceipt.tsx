@@ -59,7 +59,18 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
           <DialogDescription>{staging ? "تجريبية — Staging. لا تمثل مستندًا ضريبيًا مُصدرًا." : "مستند نقطة البيع — بيانات المبالغ والرمز من السيرفر."}</DialogDescription>
         </DialogHeader>
         <style>{String.raw`@media print {
-          @page { size: A4 portrait; margin: 12mm; }
+          /*
+           * The cashier printer is an 80mm thermal roll, not A4. Laying the
+           * receipt out for A4 (210mm wide, 12mm margins) made the browser
+           * compute positions — including the amount column of every
+           * "flex justify-between" row below — against a canvas far wider
+           * than the physical paper, so everything past ~80mm (all the
+           * amount values, and the tail end of wrapped header text) never
+           * made it onto the roll. "auto" height lets the roll print as
+           * long a strip as the content needs instead of a fixed A4 length.
+           */
+          @page { size: 80mm auto; margin: 2mm; }
+          html, body { width: 76mm !important; }
           body * { visibility: hidden !important; }
           #pos-printable-receipt, #pos-printable-receipt * { visibility: visible !important; }
           /*
@@ -79,11 +90,17 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
           [data-slot="dialog-overlay"] { display: none !important; }
           #pos-printable-receipt {
             position: fixed !important; inset: 0 auto auto 0 !important;
-            width: 100% !important; overflow: visible !important; padding: 8mm;
+            width: 76mm !important; max-width: 76mm !important; overflow: visible !important;
+            padding: 0; margin: 0; font-size: 11px; line-height: 1.35;
             color: #000 !important; background: #fff !important;
           }
-          #pos-printable-receipt table { width: 100%; border-collapse: collapse; }
-          #pos-printable-receipt th, #pos-printable-receipt td { border-bottom: 1px solid #aaa; padding: 6px 3px; }
+          #pos-printable-receipt img { height: 36px !important; width: 36px !important; }
+          #pos-printable-receipt table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+          #pos-printable-receipt th, #pos-printable-receipt td {
+            border-bottom: 1px solid #aaa; padding: 3px 2px; font-size: 10px;
+            overflow-wrap: break-word;
+          }
+          #pos-printable-receipt .flex.justify-between { gap: 4px; }
         }`}</style>
         {justIssued && !credit && (
           <div role="status" className="flex shrink-0 items-center justify-between gap-3 rounded-xl bg-primary/10 p-4">
