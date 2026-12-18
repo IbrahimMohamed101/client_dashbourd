@@ -578,11 +578,20 @@ function CatalogEditor({
               </thead>
               <tbody>
                 {bulkProducts.flatMap((item) =>
-                  item.variants.map((variant) => (
-                    <tr key={`${item.id}/${variant.id}`} className="border-t">
-                      <td className="p-3 font-semibold">{item.name}</td>
+                  item.variants.map((variant, variantIndex) => (
+                    <tr key={`${item.id}/${variant.id}`}
+                      className={variantIndex === 0 ? "border-t-2" : "border-t"}>
+                      {variantIndex === 0 && (
+                        <td className="p-3 align-top font-semibold" rowSpan={item.variants.length}>
+                          {item.name}
+                        </td>
+                      )}
                       <td className="p-3">{variant.label}</td>
-                      <td className="p-3">{item.active !== false ? "ظاهر" : "مخفي"}</td>
+                      {variantIndex === 0 && (
+                        <td className="p-3 align-top" rowSpan={item.variants.length}>
+                          {item.active !== false ? "ظاهر" : "مخفي"}
+                        </td>
+                      )}
                       {(showAllChannels ? channels : channels.filter((channel) => channel.id === bulkChannel)).map((channel) => (
                         <td className="p-2" key={channel.id}>
                           <Input
