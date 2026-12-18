@@ -62,6 +62,21 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
           @page { size: A4 portrait; margin: 12mm; }
           body * { visibility: hidden !important; }
           #pos-printable-receipt, #pos-printable-receipt * { visibility: visible !important; }
+          /*
+           * The dialog shell (radix [data-slot="dialog-content"]) applies a
+           * CSS transform (translate -50%/-50% to center itself) plus
+           * overflow-y-auto and a max-height clamp. A transform on an
+           * ancestor creates a new containing block, so #pos-printable-receipt's
+           * "position: fixed" below would resolve against that clipped,
+           * transformed box instead of the real page — cutting the printed
+           * receipt off at the on-screen dialog height. Neutralize it here so
+           * the fixed escape actually reaches the viewport/page.
+           */
+          [data-slot="dialog-content"] {
+            position: static !important; transform: none !important;
+            overflow: visible !important; max-height: none !important;
+          }
+          [data-slot="dialog-overlay"] { display: none !important; }
           #pos-printable-receipt {
             position: fixed !important; inset: 0 auto auto 0 !important;
             width: 100% !important; overflow: visible !important; padding: 8mm;
