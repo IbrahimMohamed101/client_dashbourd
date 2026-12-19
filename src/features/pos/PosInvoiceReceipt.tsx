@@ -22,6 +22,56 @@ const fallbackSeller: PosSeller = {
 };
 function amount(halalas: number) { return formatPreviewAmount(halalas); }
 
+const PRINT_HOST_ID = "pos-print-host";
+
+/*
+ * Print a copy of the receipt mounted directly on <body> rather than printing
+ * it where it sits.
+ *
+ * The receipt lives inside the radix dialog, which centers itself with
+ * "-translate-x-1/2 -translate-y-1/2". That lands on the standalone CSS
+ * `translate` property, and it is additionally driven by the dialog's
+ * open/close animations — so it cannot be neutralized from a print
+ * stylesheet, not even with `translate: none !important` (verified against
+ * the production page: the override applies to every other property on the
+ * element and is ignored for `translate`). A translated ancestor is also the
+ * containing block for `position: fixed/absolute`, so any attempt to anchor
+ * the receipt to the page from inside the dialog resolves against the
+ * translated box instead and lands off the paper — which printed blank pages.
+ *
+ * Cloning onto <body> sidesteps the dialog entirely, and matches how the
+ * subscription cashier invoice (SubscriptionInvoiceDialog) already prints.
+ */
+function printReceipt() {
+  const source = document.getElementById("pos-printable-receipt");
+  if (!source) { window.print(); return; }
+  document.getElementById(PRINT_HOST_ID)?.remove();
+
+  const host = document.createElement("div");
+  host.id = PRINT_HOST_ID;
+  const clone = source.cloneNode(true) as HTMLElement;
+  clone.removeAttribute("id");
+  host.appendChild(clone);
+  document.body.appendChild(host);
+
+  let done = false;
+  const cleanup = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener("afterprint", cleanup);
+    host.remove();
+  };
+  window.addEventListener("afterprint", cleanup);
+  try {
+    window.print();
+  } finally {
+    // Browsers that run print() synchronously have already fired afterprint
+    // here; the timeout only covers the ones that do not fire it at all, so
+    // the clone can never be left behind in the live DOM.
+    window.setTimeout(cleanup, 1000);
+  }
+}
+
 export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIssued = false, autoPrint = false }: {
   doc: Document;
   onClose: () => void;
@@ -35,7 +85,7 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
   // (also keeps React StrictMode's double-invoke to a single print).
   useEffect(() => {
     if (!autoPrint || !justIssued) return;
-    const timer = window.setTimeout(() => window.print(), 250);
+    const timer = window.setTimeout(() => printReceipt(), 250);
     return () => window.clearTimeout(timer);
   }, [autoPrint, justIssued, doc._id]);
   const credit = "invoiceNumber" in doc;
@@ -58,76 +108,42 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
           <DialogTitle>{credit ? "إشعار دائن" : "فاتورة"} {doc.number}</DialogTitle>
           <DialogDescription>{staging ? "تجريبية — Staging. لا تمثل مستندًا ضريبيًا مُصدرًا." : "مستند نقطة البيع — بيانات المبالغ والرمز من السيرفر."}</DialogDescription>
         </DialogHeader>
+        {/*
+          * Same shape as the subscription cashier invoice's print stylesheet,
+          * which already prints correctly on this 80mm thermal roll: an
+          * absolutely positioned print root at the top/right of the page,
+          * clamped to 80mm, with "@page { margin: 0 }" so the driver's own
+          * paper width decides the page box.
+          *
+          * The root here is #pos-print-host — the copy that printReceipt()
+          * mounts on <body>. Everything else is removed with display:none
+          * rather than visibility:hidden, so no hidden-but-still-laid-out
+          * boxes feed blank paper out ahead of the receipt.
+          */}
         <style>{String.raw`@media print {
-          /*
-           * The cashier printer is an 80mm thermal roll, not A4, and the roll
-           * only advances as far as the laid-out content reaches. Two things
-           * therefore matter here:
-           *
-           * 1. The page box must be the roll, not A4. On A4 (210mm wide) the
-           *    browser placed the amount column of every "flex justify-between"
-           *    row below past ~80mm, i.e. off the physical paper, so the labels
-           *    printed with no values next to them.
-           * 2. Everything that is not the receipt must be removed from the
-           *    layout with display:none, NOT hidden with visibility:hidden.
-           *    A hidden box keeps its layout space, and against a content-driven
-           *    "auto" page height that empty space feeds out as a long blank
-           *    strip that pushes the receipt past where the roll gets cut.
-           *
-           * With the other boxes actually gone, the receipt needs no
-           * position:fixed escape hatch — it just lays out in normal flow.
-           */
-          @page { size: 80mm auto; margin: 3mm; }
           html, body {
-            width: auto !important; height: auto !important;
             margin: 0 !important; padding: 0 !important;
             background: #fff !important;
           }
-          /* Hide every element that is not the receipt, inside the receipt,
-             or one of its ancestors. */
-          body *:not(:has(#pos-printable-receipt)):not(#pos-printable-receipt):not(#pos-printable-receipt *) {
-            display: none !important;
-          }
-          /* The ancestors that survive — notably the radix dialog shell, which
-             centers itself with a CSS transform and clamps its own height —
-             are flattened into plain blocks so nothing clips or offsets the
-             receipt. */
-          body :has(#pos-printable-receipt) {
-            display: block !important; position: static !important; transform: none !important;
-            width: auto !important; max-width: none !important;
-            height: auto !important; max-height: none !important;
-            overflow: visible !important;
+          body > *:not(#pos-print-host) { display: none !important; }
+          #pos-print-host {
+            position: absolute !important;
+            top: 0 !important; right: 0 !important; left: auto !important;
+            width: 100% !important; max-width: 80mm !important;
             margin: 0 !important; padding: 0 !important;
-            border: 0 !important; box-shadow: none !important; gap: 0 !important;
-          }
-          /*
-           * Clamp the receipt to a column narrower than the roll and pin it to
-           * the physical left edge (margin-right:auto, margin-left:0 — the box
-           * is RTL, which would otherwise push a fixed-width block to the
-           * right). This must not rely on the @page rule above: a thermal
-           * driver is free to ignore the CSS page size and hand Chrome a wide
-           * page box, and at full width the amount in each
-           * "flex justify-between" row below lands ~800px away from its label,
-           * i.e. far off the side of the physical paper — which is exactly how
-           * every amount went missing while its label still printed. At a
-           * fixed 72mm the label and amount stay on the same strip of paper
-           * whatever page box the driver picks.
-           */
-          #pos-printable-receipt {
-            display: block !important; position: static !important;
-            width: 72mm !important; max-width: 72mm !important;
-            height: auto !important; max-height: none !important; overflow: visible !important;
-            margin: 0 auto 0 0 !important; padding: 0 !important;
+            border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+            background: #fff !important; color: #000 !important;
             font-size: 11px; line-height: 1.35;
-            color: #000 !important; background: #fff !important;
+            -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
           }
-          #pos-printable-receipt img { height: 36px !important; width: 36px !important; }
-          #pos-printable-receipt table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-          #pos-printable-receipt th, #pos-printable-receipt td {
+          #pos-print-host * { visibility: visible !important; overflow: visible !important; }
+          #pos-print-host img { height: 36px !important; width: 36px !important; }
+          #pos-print-host table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+          #pos-print-host th, #pos-print-host td {
             border-bottom: 1px solid #aaa; padding: 3px 2px; font-size: 10px;
             overflow-wrap: break-word;
           }
-          #pos-printable-receipt .flex.justify-between { gap: 4px; }
+          @page { margin: 0; }
         }`}</style>
         {justIssued && !credit && (
           <div role="status" className="flex shrink-0 items-center justify-between gap-3 rounded-xl bg-primary/10 p-4">
@@ -198,7 +214,7 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
         </section>
         <DialogFooter className="shrink-0 border-t pt-3">
           {!credit && onRefund && <Button type="button" variant="outline" onClick={onRefund}>تسجيل مرتجع</Button>}
-          <Button type="button" variant="outline" className={justIssued ? "min-h-12 gap-2" : undefined} onClick={() => window.print()}>
+          <Button type="button" variant="outline" className={justIssued ? "min-h-12 gap-2" : undefined} onClick={() => printReceipt()}>
             {justIssued && <Printer aria-hidden="true" className="size-4" />}طباعة
           </Button>
           {justIssued ? (

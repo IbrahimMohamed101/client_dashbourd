@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen, cleanup } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { PosInvoiceReceipt } from "./PosInvoiceReceipt";
 import type { PosInvoice } from "./financialApi";
 
@@ -44,6 +45,36 @@ describe("POS receipt channel labels", () => {
     render(<PosInvoiceReceipt invoice={{ ...invoice, channel: "jahez" }}
       channels={[{ id: "jahez", label: "جاهز - جدة" }]} onClose={() => undefined} />);
     expect(screen.getByText("قناة البيع: جاهز - جدة")).toBeInTheDocument();
+    cleanup();
+  });
+});
+
+describe("POS receipt printing", () => {
+  it("prints a copy mounted on <body>, outside the translated dialog", async () => {
+    const printed: Array<{ hostParentIsBody: boolean; hostHasReceiptContent: boolean }> = [];
+    const print = vi.fn(() => {
+      const host = document.getElementById("pos-print-host");
+      printed.push({
+        hostParentIsBody: host?.parentElement === document.body,
+        hostHasReceiptContent: !!host?.textContent?.includes("الإجمالي شامل الضريبة"),
+      });
+    });
+    vi.stubGlobal("print", print);
+
+    render(<PosInvoiceReceipt invoice={invoice} onClose={() => undefined} />);
+    await userEvent.click(screen.getByRole("button", { name: /طباعة/ }));
+
+    // The receipt must be printed from a copy attached directly to <body>:
+    // inside the dialog it inherits an un-overridable `translate`, which puts
+    // it off the page and prints blank paper.
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(printed).toEqual([{ hostParentIsBody: true, hostHasReceiptContent: true }]);
+
+    // ...and the copy must not be left behind in the live DOM afterwards.
+    window.dispatchEvent(new Event("afterprint"));
+    expect(document.getElementById("pos-print-host")).toBeNull();
+
+    vi.unstubAllGlobals();
     cleanup();
   });
 });
