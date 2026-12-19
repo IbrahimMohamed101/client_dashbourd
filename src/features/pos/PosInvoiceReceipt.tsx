@@ -137,7 +137,14 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
           #pos-print-host {
             position: absolute !important;
             top: 0 !important; right: 0 !important; left: auto !important;
-            width: 100% !important; max-width: 80mm !important;
+            /*
+             * 72mm, not the roll's full 80mm: an 80mm thermal head prints
+             * 72mm (576 dots at 203dpi) and clips the rest. At 80mm the
+             * trailing edge of each amount was cut on the physical receipt
+             * ("2.00 ر.س" printed as "2.00 ر,", the "الشامل" column header
+             * as "الشا").
+             */
+            width: 100% !important; max-width: 72mm !important;
             margin: 0 !important; padding: 0 !important;
             border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
             background: #fff !important; color: #000 !important;
