@@ -111,7 +111,7 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
         {/*
           * Same shape as the subscription cashier invoice's print stylesheet,
           * which already prints correctly on this 80mm thermal roll: an
-          * absolutely positioned print root at the top/right of the page,
+          * absolutely positioned print root at the top of the page (centred),
           * clamped to 80mm, with "@page { margin: 0 }" so the driver's own
           * paper width decides the page box.
           *
@@ -126,6 +126,24 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
             background: #fff !important;
           }
           /*
+           * While this radix dialog is open, react-remove-scroll locks the page
+           * with "body[data-scroll-locked] { position: relative !important;
+           * margin-right: <scrollbar width>px !important; overflow: hidden
+           * !important }". That selector outranks the plain "body" rule above,
+           * so in print <body> stayed position:relative with a scrollbar-wide
+           * right margin (about 4-5mm on a Windows cashier PC). <body> then
+           * became the containing block of #pos-print-host, and "right: 0"
+           * anchored the receipt that far left of the paper's edge: the left
+           * side of every line (amounts, the last table column) fell off the
+           * roll. The subscription invoice is not a radix dialog, so it never
+           * gets the lock and prints fine. "html body[...]" outranks the lock.
+           */
+          html body, html body[data-scroll-locked] {
+            position: static !important;
+            margin: 0 !important; padding: 0 !important;
+            overflow: visible !important;
+          }
+          /*
            * Every element except the print host and its contents. A
            * "body > *" rule is not enough: the app is mounted inside a
            * display:contents wrapper, so its content are grandchildren of
@@ -135,8 +153,14 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
            */
           body *:not(#pos-print-host):not(#pos-print-host *) { display: none !important; }
           #pos-print-host {
+            /*
+             * Centred on the page box: a thermal driver usually maps the 80mm
+             * roll's 72mm print head to the middle of the paper, so centring
+             * keeps both sides inside it whether the driver reports 80mm or
+             * 72mm paper.
+             */
             position: absolute !important;
-            top: 0 !important; right: 0 !important; left: auto !important;
+            top: 0 !important; right: 0 !important; left: 0 !important;
             /*
              * 72mm, not the roll's full 80mm: an 80mm thermal head prints
              * 72mm (576 dots at 203dpi) and clips the rest. At 80mm the
@@ -144,14 +168,16 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
              * ("2.00 ر.س" printed as "2.00 ر,", the "الشامل" column header
              * as "الشا").
              */
-            width: 100% !important; max-width: 72mm !important;
-            margin: 0 !important; padding: 0 !important;
+            width: auto !important; max-width: 72mm !important;
+            margin: 0 auto !important; padding: 0 !important;
             border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
             background: #fff !important; color: #000 !important;
             font-size: 11px; line-height: 1.35;
             -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
           }
           #pos-print-host * { visibility: visible !important; overflow: visible !important; }
+          /* The receipt's on-screen 16px padding wastes ~8mm of a 72mm strip. */
+          #pos-print-host > section { padding: 2mm !important; }
           #pos-print-host img { height: 36px !important; width: 36px !important; }
           #pos-print-host table { width: 100%; table-layout: fixed; border-collapse: collapse; }
           #pos-print-host th, #pos-print-host td {
