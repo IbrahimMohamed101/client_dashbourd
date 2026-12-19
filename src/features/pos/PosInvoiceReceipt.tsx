@@ -60,38 +60,65 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
         </DialogHeader>
         <style>{String.raw`@media print {
           /*
-           * The cashier printer is an 80mm thermal roll, not A4. Laying the
-           * receipt out for A4 (210mm wide, 12mm margins) made the browser
-           * compute positions — including the amount column of every
-           * "flex justify-between" row below — against a canvas far wider
-           * than the physical paper, so everything past ~80mm (all the
-           * amount values, and the tail end of wrapped header text) never
-           * made it onto the roll. "auto" height lets the roll print as
-           * long a strip as the content needs instead of a fixed A4 length.
+           * The cashier printer is an 80mm thermal roll, not A4, and the roll
+           * only advances as far as the laid-out content reaches. Two things
+           * therefore matter here:
+           *
+           * 1. The page box must be the roll, not A4. On A4 (210mm wide) the
+           *    browser placed the amount column of every "flex justify-between"
+           *    row below past ~80mm, i.e. off the physical paper, so the labels
+           *    printed with no values next to them.
+           * 2. Everything that is not the receipt must be removed from the
+           *    layout with display:none, NOT hidden with visibility:hidden.
+           *    A hidden box keeps its layout space, and against a content-driven
+           *    "auto" page height that empty space feeds out as a long blank
+           *    strip that pushes the receipt past where the roll gets cut.
+           *
+           * With the other boxes actually gone, the receipt needs no
+           * position:fixed escape hatch — it just lays out in normal flow.
            */
-          @page { size: 80mm auto; margin: 2mm; }
-          html, body { width: 76mm !important; }
-          body * { visibility: hidden !important; }
-          #pos-printable-receipt, #pos-printable-receipt * { visibility: visible !important; }
-          /*
-           * The dialog shell (radix [data-slot="dialog-content"]) applies a
-           * CSS transform (translate -50%/-50% to center itself) plus
-           * overflow-y-auto and a max-height clamp. A transform on an
-           * ancestor creates a new containing block, so #pos-printable-receipt's
-           * "position: fixed" below would resolve against that clipped,
-           * transformed box instead of the real page — cutting the printed
-           * receipt off at the on-screen dialog height. Neutralize it here so
-           * the fixed escape actually reaches the viewport/page.
-           */
-          [data-slot="dialog-content"] {
-            position: static !important; transform: none !important;
-            overflow: visible !important; max-height: none !important;
+          @page { size: 80mm auto; margin: 3mm; }
+          html, body {
+            width: auto !important; height: auto !important;
+            margin: 0 !important; padding: 0 !important;
+            background: #fff !important;
           }
-          [data-slot="dialog-overlay"] { display: none !important; }
+          /* Hide every element that is not the receipt, inside the receipt,
+             or one of its ancestors. */
+          body *:not(:has(#pos-printable-receipt)):not(#pos-printable-receipt):not(#pos-printable-receipt *) {
+            display: none !important;
+          }
+          /* The ancestors that survive — notably the radix dialog shell, which
+             centers itself with a CSS transform and clamps its own height —
+             are flattened into plain blocks so nothing clips or offsets the
+             receipt. */
+          body :has(#pos-printable-receipt) {
+            display: block !important; position: static !important; transform: none !important;
+            width: auto !important; max-width: none !important;
+            height: auto !important; max-height: none !important;
+            overflow: visible !important;
+            margin: 0 !important; padding: 0 !important;
+            border: 0 !important; box-shadow: none !important; gap: 0 !important;
+          }
+          /*
+           * Clamp the receipt to a column narrower than the roll and pin it to
+           * the physical left edge (margin-right:auto, margin-left:0 — the box
+           * is RTL, which would otherwise push a fixed-width block to the
+           * right). This must not rely on the @page rule above: a thermal
+           * driver is free to ignore the CSS page size and hand Chrome a wide
+           * page box, and at full width the amount in each
+           * "flex justify-between" row below lands ~800px away from its label,
+           * i.e. far off the side of the physical paper — which is exactly how
+           * every amount went missing while its label still printed. At a
+           * fixed 72mm the label and amount stay on the same strip of paper
+           * whatever page box the driver picks.
+           */
           #pos-printable-receipt {
-            position: fixed !important; inset: 0 auto auto 0 !important;
-            width: 76mm !important; max-width: 76mm !important; overflow: visible !important;
-            padding: 0; margin: 0; font-size: 11px; line-height: 1.35;
+            display: block !important; position: static !important;
+            width: 72mm !important; max-width: 72mm !important;
+            height: auto !important; max-height: none !important; overflow: visible !important;
+            margin: 0 auto 0 0 !important; padding: 0 !important;
+            font-size: 11px; line-height: 1.35;
             color: #000 !important; background: #fff !important;
           }
           #pos-printable-receipt img { height: 36px !important; width: 36px !important; }
