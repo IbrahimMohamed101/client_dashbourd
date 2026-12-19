@@ -125,7 +125,15 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
             margin: 0 !important; padding: 0 !important;
             background: #fff !important;
           }
-          body > *:not(#pos-print-host) { display: none !important; }
+          /*
+           * Every element except the print host and its contents. A
+           * "body > *" rule is not enough: the app is mounted inside a
+           * display:contents wrapper, so its content are grandchildren of
+           * <body> and a child selector leaves the whole dashboard visible
+           * (measured: 975 elements still rendered). The host is a direct
+           * child of <body>, so no ancestor needs to survive this.
+           */
+          body *:not(#pos-print-host):not(#pos-print-host *) { display: none !important; }
           #pos-print-host {
             position: absolute !important;
             top: 0 !important; right: 0 !important; left: auto !important;
