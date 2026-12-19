@@ -23,24 +23,31 @@ const fallbackSeller: PosSeller = {
 function amount(halalas: number) { return formatPreviewAmount(halalas); }
 
 const PRINT_HOST_ID = "pos-print-host";
+const PRINT_PAGE_STYLE_ID = "pos-print-page";
+// The roll is 80mm wide; the print head covers ~72mm of it, so the receipt
+// keeps a 4mm gutter on each side (80 - 2*4 = 72mm of text).
+const ROLL_WIDTH_MM = 80;
 
 /*
- * Print a copy of the receipt mounted directly on <body> rather than printing
- * it where it sits.
+ * Print a copy of the receipt from a host mounted on <body> rather than from
+ * where it sits, and give that host a page box of its own.
  *
- * The receipt lives inside the radix dialog, which centers itself with
- * "-translate-x-1/2 -translate-y-1/2". That lands on the standalone CSS
- * `translate` property, and it is additionally driven by the dialog's
- * open/close animations — so it cannot be neutralized from a print
- * stylesheet, not even with `translate: none !important` (verified against
- * the production page: the override applies to every other property on the
- * element and is ignored for `translate`). A translated ancestor is also the
- * containing block for `position: fixed/absolute`, so any attempt to anchor
- * the receipt to the page from inside the dialog resolves against the
- * translated box instead and lands off the paper — which printed blank pages.
+ * Two separate things were breaking the printed receipt on the 80mm roll:
  *
- * Cloning onto <body> sidesteps the dialog entirely, and matches how the
- * subscription cashier invoice (SubscriptionInvoiceDialog) already prints.
+ * 1. The receipt lives inside the radix dialog, which centers itself with a
+ *    CSS translate and clips its own height. A translated ancestor is the
+ *    containing block for position:fixed/absolute, so any attempt to anchor
+ *    the receipt to the page from inside the dialog resolved against the
+ *    translated box instead and landed off the paper.
+ *
+ * 2. Without an explicit @page size the browser lays the receipt out inside
+ *    whatever page box the printer driver reports, which on a thermal driver
+ *    is often wider than the roll. Every "justify-between" total then puts its
+ *    amount at the far edge of that page box — past the physical paper — so the
+ *    labels printed with no amounts next to them. Declaring the page size as
+ *    the roll width, with a height measured from the receipt itself, makes the
+ *    page box the receipt: the browser then maps that page onto the paper
+ *    instead of laying the receipt out across a wider canvas and clipping it.
  */
 function printReceipt() {
   const source = document.getElementById("pos-printable-receipt");
@@ -51,24 +58,52 @@ function printReceipt() {
   host.id = PRINT_HOST_ID;
   const clone = source.cloneNode(true) as HTMLElement;
   clone.removeAttribute("id");
+  clone.setAttribute("dir", "rtl");
   host.appendChild(clone);
   document.body.appendChild(host);
 
-  let done = false;
-  const cleanup = () => {
-    if (done) return;
-    done = true;
-    window.removeEventListener("afterprint", cleanup);
-    host.remove();
+  const print = () => {
+    // The host is laid out at the roll width on screen too (hidden, see the
+    // stylesheet), so this measurement is the printed height.
+    const heightPx = clone.getBoundingClientRect().height;
+    const heightMm = Math.max(40, Math.ceil((heightPx * 25.4) / 96) + 3);
+    let pageStyle = document.getElementById(PRINT_PAGE_STYLE_ID) as HTMLStyleElement | null;
+    if (!pageStyle) {
+      pageStyle = document.createElement("style");
+      pageStyle.id = PRINT_PAGE_STYLE_ID;
+      document.head.appendChild(pageStyle);
+    }
+    pageStyle.textContent =
+      `@media print { @page { size: ${ROLL_WIDTH_MM}mm ${heightMm}mm; margin: 0; } }`;
+
+    let done = false;
+    const cleanup = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("afterprint", cleanup);
+      document.getElementById(PRINT_HOST_ID)?.remove();
+      document.getElementById(PRINT_PAGE_STYLE_ID)?.remove();
+    };
+    window.addEventListener("afterprint", cleanup);
+    try {
+      window.print();
+    } finally {
+      // The host is invisible on screen, so a browser that never fires
+      // afterprint leaves nothing behind but a hidden node; the timeout only
+      // tidies it up long after the print dialog is gone.
+      window.setTimeout(cleanup, 60000);
+    }
   };
-  window.addEventListener("afterprint", cleanup);
-  try {
-    window.print();
-  } finally {
-    // Browsers that run print() synchronously have already fired afterprint
-    // here; the timeout only covers the ones that do not fire it at all, so
-    // the clone can never be left behind in the live DOM.
-    window.setTimeout(cleanup, 1000);
+
+  // Measure with the real webfont in place, otherwise the height (and so the
+  // page box) is computed for a fallback font. When the fonts are already
+  // loaded (the normal case) print straight away, so the click stays a single
+  // synchronous print call.
+  const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+  if (fonts && fonts.status !== "loaded" && fonts.ready) {
+    fonts.ready.then(print, print);
+  } else {
+    print();
   }
 }
 
@@ -109,57 +144,71 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
           <DialogDescription>{staging ? "تجريبية — Staging. لا تمثل مستندًا ضريبيًا مُصدرًا." : "مستند نقطة البيع — بيانات المبالغ والرمز من السيرفر."}</DialogDescription>
         </DialogHeader>
         {/*
-          * Same shape as the subscription cashier invoice's print stylesheet,
-          * which already prints correctly on this 80mm thermal roll: an
-          * absolutely positioned print root at the top/right of the page,
-          * clamped to 80mm, with "@page { margin: 0 }" so the driver's own
-          * paper width decides the page box.
-          *
-          * The root here is #pos-print-host — the copy that printReceipt()
-          * mounts on <body>. Everything else is removed with display:none
-          * rather than visibility:hidden, so no hidden-but-still-laid-out
-          * boxes feed blank paper out ahead of the receipt.
+          * #pos-print-host is the copy printReceipt() mounts on <body>. Its
+          * layout rules live OUTSIDE the @media print block on purpose: the
+          * host is laid out at the roll width while it is still hidden on
+          * screen, so printReceipt() can measure the height it will print at
+          * and size the @page box to it. Only the "show the host, hide the
+          * app" switch is print-only.
           */}
-        <style>{String.raw`@media print {
-          html, body {
-            margin: 0 !important; padding: 0 !important;
-            background: #fff !important;
-          }
-          /*
-           * Every element except the print host and its contents. A
-           * "body > *" rule is not enough: the app is mounted inside a
-           * display:contents wrapper, so its content are grandchildren of
-           * <body> and a child selector leaves the whole dashboard visible
-           * (measured: 975 elements still rendered). The host is a direct
-           * child of <body>, so no ancestor needs to survive this.
-           */
-          body *:not(#pos-print-host):not(#pos-print-host *) { display: none !important; }
+        <style>{String.raw`
           #pos-print-host {
-            position: absolute !important;
-            top: 0 !important; right: 0 !important; left: auto !important;
-            /*
-             * 72mm, not the roll's full 80mm: an 80mm thermal head prints
-             * 72mm (576 dots at 203dpi) and clips the rest. At 80mm the
-             * trailing edge of each amount was cut on the physical receipt
-             * ("2.00 ر.س" printed as "2.00 ر,", the "الشامل" column header
-             * as "الشا").
-             */
-            width: 100% !important; max-width: 72mm !important;
-            margin: 0 !important; padding: 0 !important;
-            border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
-            background: #fff !important; color: #000 !important;
-            font-size: 11px; line-height: 1.35;
-            -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
+            width: ${ROLL_WIDTH_MM}mm; max-width: ${ROLL_WIDTH_MM}mm;
+            height: 0; overflow: hidden;
+            margin: 0; padding: 0; border: 0;
+            background: #fff; color: #000;
+            direction: rtl;
+            font-family: inherit;
+            font-size: 11px; line-height: 1.3;
+            -webkit-print-color-adjust: exact; print-color-adjust: exact;
           }
-          #pos-print-host * { visibility: visible !important; overflow: visible !important; }
-          #pos-print-host img { height: 36px !important; width: 36px !important; }
+          #pos-print-host .pos-receipt {
+            box-sizing: border-box;
+            width: 100%; padding: 0 4mm;
+            background: #fff; color: #000;
+            font-size: 11px; line-height: 1.3;
+          }
+          #pos-print-host .pos-receipt img { height: 30px !important; width: 30px !important; }
+          #pos-print-host .pos-title { font-size: 15px !important; line-height: 1.25; text-wrap: balance; }
           #pos-print-host table { width: 100%; table-layout: fixed; border-collapse: collapse; }
           #pos-print-host th, #pos-print-host td {
-            border-bottom: 1px solid #aaa; padding: 3px 2px; font-size: 10px;
-            overflow-wrap: break-word;
+            padding: 2px 1px; font-size: 10px; overflow-wrap: anywhere;
           }
-          @page { margin: 0; }
-        }`}</style>
+          #pos-print-host .pos-amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+          #pos-print-host .pos-total-row { display: flex; justify-content: space-between; gap: 4px; }
+          #pos-print-host .pos-total-row > span { min-width: 0; }
+          @media print {
+            html, body {
+              margin: 0 !important; padding: 0 !important;
+              background: #fff !important;
+            }
+            /*
+             * Everything except the print host and its contents. A
+             * "body > *" rule is not enough: the app is mounted inside a
+             * display:contents wrapper, so its content are grandchildren of
+             * <body> and a child selector leaves the whole dashboard visible.
+             * display:none (not visibility:hidden) so no hidden-but-laid-out
+             * boxes feed blank paper out ahead of the receipt.
+             */
+            body *:not(#pos-print-host):not(#pos-print-host *) { display: none !important; }
+            #pos-print-host {
+              height: auto !important; overflow: visible !important;
+              position: static !important;
+              /*
+               * A normal block at the top of the page, pinned to the physical
+               * LEFT edge (the side the print head starts from) even if a
+               * driver ignores @page and hands the browser a page box wider
+               * than the roll: the auto right margin absorbs the extra width.
+               * Static rather than absolute so a height that comes out a few
+               * millimetres short runs onto a second page instead of being
+               * clipped away.
+               */
+              width: 80mm !important; max-width: 80mm !important;
+              margin: 0 auto 0 0 !important; padding: 0 !important;
+            }
+            #pos-print-host * { visibility: visible !important; overflow: visible !important; }
+          }
+        `}</style>
         {justIssued && !credit && (
           <div role="status" className="flex shrink-0 items-center justify-between gap-3 rounded-xl bg-primary/10 p-4">
             <div className="flex items-center gap-2">
@@ -177,20 +226,20 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
             )}
           </div>
         )}
-        <section id="pos-printable-receipt" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-white p-4 text-sm text-black" aria-label="مستند نقطة البيع">
+        <section id="pos-printable-receipt" dir="rtl" className="pos-receipt min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-white p-4 text-sm text-black" aria-label="مستند نقطة البيع">
           <div className="text-center">
-            <img src="/logo.png" alt="" className="mx-auto mb-2 h-16 w-16 object-contain" />
-            <p className="text-lg font-bold">{seller.legalNameAr}</p>
-            <p>{seller.legalNameEn}</p>
-            <p>{seller.addressAr}</p>
-            <p>السجل التجاري: <b dir="ltr">{seller.crNumber}</b></p>
-            <p>الرقم الضريبي: <b dir="ltr">{seller.vatRegistrationNumber}</b></p>
-            <h2 className="my-3 border-y py-3 text-xl font-extrabold">
+            <img src="/logo.png" alt="" className="mx-auto mb-1 h-16 w-16 object-contain" />
+            <p className="text-base font-bold leading-tight">{seller.legalNameAr}</p>
+            <p className="text-xs">{seller.legalNameEn}</p>
+            <p className="text-xs">{seller.addressAr}</p>
+            <p className="text-xs">السجل التجاري: <b dir="ltr">{seller.crNumber}</b></p>
+            <p className="text-xs">الرقم الضريبي: <b dir="ltr">{seller.vatRegistrationNumber}</b></p>
+            <h2 className="pos-title my-2 border-y py-2 text-xl font-extrabold">
               {credit ? "إشعار دائن — Credit Note" : "فاتورة ضريبية — Tax Invoice"}
             </h2>
             {staging && <p className="mb-2 border border-dashed p-2 font-bold">تجريبية — Staging · STAGING_TEST_NON_TAX</p>}
           </div>
-          <div className="grid gap-1">
+          <div className="grid gap-0.5 text-xs">
             <p>الرقم: <strong dir="ltr">{doc.number}</strong></p>
             {credit && <p>الفاتورة الأصلية: <b dir="ltr">{doc.invoiceNumber}</b></p>}
             <p>تاريخ الإصدار: {new Date(issuedAt).toLocaleString("ar-SA-u-nu-latn")}</p>
@@ -203,27 +252,27 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
             <thead><tr><th className="w-[42%] text-right">الصنف / الإضافة</th><th>العدد</th><th>الضريبة</th><th>الشامل</th></tr></thead>
             <tbody>{lineItems.map((line, i) => (
               <tr key={("lineId" in line ? line.lineId : line.id) + i}>
-                <td className="break-words py-2">{"parentLineId" in line && line.parentLineId ? "إضافة: " : ""}{line.name} {line.variantLabel ? "— " + line.variantLabel : ""}</td>
-                <td>{line.quantity}</td>
-                <td>{amount(line.vatHalalas)}</td>
-                <td className="font-semibold">{amount(line.grossHalalas)}</td>
+                <td className="break-words py-1">{"parentLineId" in line && line.parentLineId ? "إضافة: " : ""}{line.name} {line.variantLabel ? "— " + line.variantLabel : ""}</td>
+                <td className="pos-amount tabular-nums">{line.quantity}</td>
+                <td className="pos-amount tabular-nums">{amount(line.vatHalalas)}</td>
+                <td className="pos-amount font-semibold tabular-nums">{amount(line.grossHalalas)}</td>
               </tr>
             ))}</tbody>
           </table>
-          <div className="space-y-2 border-t pt-3">
-            <div className="flex justify-between"><span>قبل الخصم (شامل الضريبة)</span><b>{amount(beforeDiscount)}</b></div>
-            <div className="flex justify-between"><span>الخصم</span><b>{amount(discount)}</b></div>
-            <div className="flex justify-between"><span>الإجمالي قبل الضريبة</span><b>{amount(totals.netHalalas)}</b></div>
-            <div className="flex justify-between"><span>ضريبة القيمة المضافة (15%)</span><b>{amount(totals.vatHalalas)}</b></div>
-            <div className="flex justify-between border-t pt-2 text-lg font-bold"><span>{credit ? "إجمالي الإشعار الدائن" : "الإجمالي شامل الضريبة"}</span><span>{amount(totals.grossHalalas)}</span></div>
+          <div className="space-y-1 border-t pt-2 text-xs">
+            <div className="pos-total-row flex justify-between gap-1"><span>قبل الخصم (شامل الضريبة)</span><b className="pos-amount tabular-nums">{amount(beforeDiscount)}</b></div>
+            <div className="pos-total-row flex justify-between gap-1"><span>الخصم</span><b className="pos-amount tabular-nums">{amount(discount)}</b></div>
+            <div className="pos-total-row flex justify-between gap-1"><span>الإجمالي قبل الضريبة</span><b className="pos-amount tabular-nums">{amount(totals.netHalalas)}</b></div>
+            <div className="pos-total-row flex justify-between gap-1"><span>ضريبة القيمة المضافة (15%)</span><b className="pos-amount tabular-nums">{amount(totals.vatHalalas)}</b></div>
+            <div className="pos-total-row flex justify-between gap-1 border-t pt-1 text-sm font-bold"><span>{credit ? "إجمالي الإشعار الدائن" : "الإجمالي شامل الضريبة"}</span><span className="pos-amount tabular-nums">{amount(totals.grossHalalas)}</span></div>
           </div>
-          <p>طريقة {credit ? "المرتجع" : "الدفع"}: {payment}</p>
-          {credit && <p>سبب المرتجع: {doc.reason}</p>}
-          {doc.qrPayloadBase64 && <div className="flex flex-col items-center gap-1 border-t pt-4">
-            <QRCodeSVG value={doc.qrPayloadBase64} size={140} marginSize={1} />
-            <span className="text-xs">رمز QR الضريبي (TLV)</span>
+          <p className="text-xs">طريقة {credit ? "المرتجع" : "الدفع"}: {payment}</p>
+          {credit && <p className="text-xs">سبب المرتجع: {doc.reason}</p>}
+          {doc.qrPayloadBase64 && <div className="flex flex-col items-center gap-1 border-t pt-3">
+            <QRCodeSVG value={doc.qrPayloadBase64} size={120} marginSize={1} />
+            <span className="text-[9px]">رمز QR الضريبي (TLV)</span>
           </div>}
-          <p className="border-t pt-3 text-center text-xs">
+          <p className="border-t pt-2 text-center text-[10px]">
             {staging ? "مستند تجريبي — غير ضريبي" : credit ? "هذا إشعار دائن للفاتورة المذكورة أعلاه." : "شكرًا لتعاملكم مع بيسك دايت"}
           </p>
         </section>
