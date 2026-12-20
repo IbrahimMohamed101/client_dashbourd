@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import {
   Card,
   CardContent,
@@ -7,6 +7,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useAddonsQuery } from "@/hooks/useAddonsQuery";
+import { useSubscriptionPackagesQuery } from "@/hooks/usePackagesQuery";
+import {
+  effectiveAddonDuration,
+  resolveAddonDurationOptions,
+  type AddonDurationOption,
+} from "@/utils/addonDurationOptions";
 import { ShoppingBag, Check } from "lucide-react";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import type { CreateSubscriptionSchemaType } from "@/lib/validations/createSubscriptionSchema";
@@ -21,11 +27,13 @@ export function AddonsSection({ form, onPriceChange }: AddonsSectionProps) {
   const { data: addonsResponse, isLoading } = useAddonsQuery();
   const allAddons = addonsResponse?.data?.filter((a) => a.isActive) || [];
   const selectedPlanId = form.watch("planId");
+  const { data: packagesResponse } = useSubscriptionPackagesQuery();
+  const packages = useMemo(() => packagesResponse?.data || [], [packagesResponse]);
 
   const getSubscriptionAddons = () => allAddons;
   const getOneTimeAddons = () => [];
 
-  const { fields, append, remove } = useFieldArray({
+  const { fields, append, remove, update } = useFieldArray({
     control: form.control,
     name: "addons",
   });
@@ -56,8 +64,39 @@ export function AddonsSection({ form, onPriceChange }: AddonsSectionProps) {
     if (!addon) return total;
 
     const quantity = Math.max(0, Number(selected.quantityPerDay) || 0);
-    return total + resolveAddonPriceSar(addon, selectedPlanId) * quantity;
+    const duration = effectiveAddonDuration(
+      selected.durationDays,
+      resolveAddonDurationOptions(addon, selectedPlanId, packages)
+    );
+    const unitSar = duration ? duration.priceSar : resolveAddonPriceSar(addon, selectedPlanId);
+    return total + unitSar * quantity;
   }, 0);
+
+  // A package change can make a chosen add-on length invalid (longer than the
+  // new package, or not priced): fall back to the package length.
+  useEffect(() => {
+    fields.forEach((field, index) => {
+      if (!field.durationDays) return;
+      const addon = allAddons.find((item) => getAddonPlanId(item) === field.addonPlanId);
+      const options = addon ? resolveAddonDurationOptions(addon, selectedPlanId, packages) : [];
+      if (!options.some((option) => option.days === field.durationDays && !option.isPlanLength)) {
+        update(index, { ...field, durationDays: undefined });
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPlanId, packages]);
+
+  const setAddonDuration = useCallback(
+    (addonPlanId: string, option: AddonDurationOption) => {
+      const index = fields.findIndex((field) => field.addonPlanId === addonPlanId);
+      if (index < 0) return;
+      update(index, {
+        ...fields[index],
+        durationDays: option.isPlanLength ? undefined : option.days,
+      });
+    },
+    [fields, update]
+  );
 
   useEffect(() => {
     onPriceChange?.({
@@ -104,15 +143,28 @@ export function AddonsSection({ form, onPriceChange }: AddonsSectionProps) {
                 <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                   {getSubscriptionAddons().map((addon: Addon) => {
                     const id = getAddonPlanId(addon);
+                    const isSelected = getSelectedSet().has(id);
+                    const options = resolveAddonDurationOptions(addon, selectedPlanId, packages);
+                    const selection = selectedAddons.find((item) => item.addonPlanId === id);
+                    const current = effectiveAddonDuration(selection?.durationDays, options);
 
                     return (
-                      <AddonCard
-                        key={id}
-                        addon={addon}
-                        selectedPlanId={selectedPlanId}
-                        isSelected={getSelectedSet().has(id)}
-                        onToggle={toggleAddon}
-                      />
+                      <div key={id} className="space-y-2">
+                        <AddonCard
+                          addon={addon}
+                          selectedPlanId={selectedPlanId}
+                          isSelected={isSelected}
+                          priceSarOverride={current?.priceSar}
+                          onToggle={toggleAddon}
+                        />
+                        {isSelected && options.length > 1 ? (
+                          <AddonDurationPicker
+                            options={options}
+                            value={current?.days}
+                            onChange={(option) => setAddonDuration(id, option)}
+                          />
+                        ) : null}
+                      </div>
                     );
                   })}
                 </div>
@@ -175,19 +227,61 @@ function resolveAddonPriceSar(addon: Addon, selectedPlanId: string) {
   );
 }
 
+function AddonDurationPicker({
+  options,
+  value,
+  onChange,
+}: {
+  options: AddonDurationOption[];
+  value?: number;
+  onChange: (option: AddonDurationOption) => void;
+}) {
+  return (
+    <div className="rounded-lg border border-border/50 bg-muted/20 px-3 py-2">
+      <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+        مدة الإضافة
+      </p>
+      <div role="radiogroup" aria-label="مدة الإضافة" className="flex flex-wrap gap-1.5">
+        {options.map((option) => {
+          const checked = option.days === value;
+          return (
+            <button
+              key={option.days}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              onClick={() => onChange(option)}
+              className={`rounded-md border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                checked
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-background hover:bg-muted"
+              }`}
+            >
+              {option.days} يوم · {option.priceSar} ريال
+              {option.isPlanLength ? " (مدة الباقة)" : ""}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function AddonCard({
   addon,
   selectedPlanId,
   isSelected,
+  priceSarOverride,
   onToggle,
 }: {
   addon: Addon;
   selectedPlanId: string;
   isSelected: boolean;
+  priceSarOverride?: number;
   onToggle: (id: string) => void;
 }) {
   const planId = getAddonPlanId(addon);
-  const priceSar = resolveAddonPriceSar(addon, selectedPlanId);
+  const priceSar = priceSarOverride ?? resolveAddonPriceSar(addon, selectedPlanId);
   const description = addon.description?.ar || addon.category;
 
   return (

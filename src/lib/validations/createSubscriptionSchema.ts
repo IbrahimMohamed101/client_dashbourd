@@ -14,6 +14,8 @@ const addonSelectionSchema = z.object({
     .number()
     .int("الكمية اليومية يجب أن تكون رقماً صحيحاً")
     .min(1, "الكمية اليومية يجب أن تكون 1 على الأقل"),
+  // Optional add-on length; absent means "same as the package".
+  durationDays: z.number().int().min(1).optional(),
 });
 
 const deliveryAddressSchema = z.object({

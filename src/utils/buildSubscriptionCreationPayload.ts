@@ -15,6 +15,7 @@ export interface SubscriptionCreationPayload extends Record<string, unknown> {
   addons: Array<{
     addonPlanId: string;
     quantityPerDay: number;
+    durationDays?: number;
   }>;
   delivery:
     | {
@@ -93,6 +94,7 @@ export function buildSubscriptionCreationPayload(
     addons: data.addons.map((addon) => ({
       addonPlanId: addon.addonPlanId.trim(),
       quantityPerDay: addon.quantityPerDay,
+      ...(addon.durationDays ? { durationDays: addon.durationDays } : {}),
     })),
     delivery,
     payment: {
