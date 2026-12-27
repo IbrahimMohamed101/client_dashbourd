@@ -111,7 +111,10 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
   const beforeDiscount = credit ? totals.grossHalalas : doc.totals.beforeDiscountHalalas;
   const payment = credit
     ? (doc.method === "cash" ? "كاش" : doc.method === "network" ? "شبكة" : "خارجي")
-    : (doc.tender.method === "cash" ? "كاش" : doc.tender.method === "network" ? "شبكة" : "تطبيق توصيل");
+    : (doc.tender.method === "cash" ? "كاش" : doc.tender.method === "network" ? "شبكة"
+      : doc.tender.method === "split"
+        ? `شبكة ${amount(doc.tender.networkHalalas ?? 0)} + كاش ${amount(doc.tender.cashHalalas ?? 0)}`
+        : "تطبيق توصيل");
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent dir="rtl" className="flex max-h-[92dvh] w-[calc(100vw-2rem)] max-w-2xl flex-col overflow-hidden text-right">
@@ -192,7 +195,7 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
                 <p className="text-xs text-muted-foreground">{payment} · {amount(totals.grossHalalas)}</p>
               </div>
             </div>
-            {doc.tender.method === "cash" && (doc.tender.changeHalalas ?? 0) > 0 && (
+            {(doc.tender.method === "cash" || doc.tender.method === "split") && (doc.tender.changeHalalas ?? 0) > 0 && (
               <div className="text-left">
                 <p className="text-xs font-semibold">الباقي للعميل</p>
                 <p className="text-2xl font-extrabold tabular-nums">{amount(doc.tender.changeHalalas ?? 0)}</p>

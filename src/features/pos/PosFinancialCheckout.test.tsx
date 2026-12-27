@@ -88,6 +88,46 @@ describe("POS payment dialog — explicit tender", () => {
     expect(onSale).toHaveBeenCalledOnce();
   });
 
+  it("splits the total: typing either part fills in the other", async () => {
+    const user = userEvent.setup();
+    vi.mocked(issuePosSale).mockResolvedValue({ _id: "s1" } as PosInvoice);
+    const { dialog } = renderCheckout();
+    await user.click(dialog.getByRole("button", { name: "كاش + شبكة" }));
+    const network = dialog.getByRole("textbox", { name: "المبلغ المدفوع بالشبكة" });
+    const cash = dialog.getByRole("textbox", { name: "المبلغ المدفوع كاش" });
+    expect(network).toHaveValue("");
+    expect(dialog.getByRole("button", { name: "اكتب مبلغ الشبكة أو الكاش" })).toBeDisabled();
+    await user.type(network, "57");
+    expect(cash).toHaveValue("");
+    expect(dialog.getByRole("alert")).toHaveTextContent("أقل من");
+    await user.clear(cash);
+    await user.type(cash, "20.50");
+    expect(network).toHaveValue("36.50");
+    await user.clear(network);
+    await user.type(network, "40");
+    expect(cash).toHaveValue("17.00");
+    await user.click(dialog.getByRole("button", { name: /تأكيد كاش \+ شبكة · .*57\.00/ }));
+    expect(vi.mocked(issuePosSale).mock.calls[0][0].tender)
+      .toEqual({ method: "split", networkHalalas: 4000, receivedHalalas: 1700 });
+  });
+
+  it("split payment works out the change on the cash part only", async () => {
+    const user = userEvent.setup();
+    vi.mocked(issuePosSale).mockResolvedValue({ _id: "s1" } as PosInvoice);
+    const { dialog } = renderCheckout();
+    await user.click(dialog.getByRole("button", { name: "كاش + شبكة" }));
+    await user.type(dialog.getByRole("textbox", { name: "المبلغ المدفوع بالشبكة" }), "40");
+    const received = dialog.getByRole("textbox", { name: "الكاش المستلم في الدفع المقسوم" });
+    await user.type(received, "10");
+    expect(dialog.getByRole("button", { name: /تأكيد كاش \+ شبكة/ })).toBeDisabled();
+    await user.clear(received);
+    await user.type(received, "20");
+    expect(dialog.getByText("الباقي للعميل").parentElement).toHaveTextContent("3.00");
+    await user.click(dialog.getByRole("button", { name: /تأكيد كاش \+ شبكة/ }));
+    expect(vi.mocked(issuePosSale).mock.calls[0][0].tender)
+      .toEqual({ method: "split", networkHalalas: 4000, receivedHalalas: 2000 });
+  });
+
   it("delivery-app orders need no tender choice", () => {
     const { dialog } = renderCheckout("keeta");
     expect(dialog.queryByRole("button", { name: "كاش" })).not.toBeInTheDocument();

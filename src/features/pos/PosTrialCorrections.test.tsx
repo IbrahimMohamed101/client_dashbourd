@@ -73,6 +73,25 @@ describe("POS refund payment method defaults", () => {
     expect(within(dialog).getByRole("button", { name: "شبكة" }))
       .toHaveAttribute("aria-pressed", "true");
   });
+
+  it("makes the cashier choose how a split invoice is refunded", async () => {
+    expect(refundDefaultMethod("split")).toBeNull();
+    const user = userEvent.setup();
+    render(<PosRefundDialog invoice={{ ...invoice,
+      tender: { method: "split", networkHalalas: 500, cashHalalas: 200 } }}
+      onClose={() => undefined} onRecorded={() => undefined} />);
+    const dialog = within(screen.getByRole("dialog", { name: /مرتجع الفاتورة/ }));
+    for (const label of ["كاش", "شبكة", "خارجي"]) {
+      expect(dialog.getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "false");
+    }
+    await user.type(dialog.getByRole("textbox", { name: "سبب المرتجع" }), "طلب العميل");
+    const quantity = await dialog.findByRole("spinbutton", { name: /كمية مرتجع/ });
+    await user.clear(quantity);
+    await user.type(quantity, "1");
+    expect(dialog.getByRole("button", { name: "تسجيل المرتجع" })).toBeDisabled();
+    await user.click(dialog.getByRole("button", { name: "كاش" }));
+    expect(dialog.getByRole("button", { name: "تسجيل المرتجع" })).toBeEnabled();
+  });
 });
 
 describe("POS history channel name from published catalog", () => {
