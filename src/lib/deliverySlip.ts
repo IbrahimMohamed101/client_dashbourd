@@ -1,5 +1,6 @@
 import { getDeliveryAddressPresentation } from "@/lib/deliveryAddress";
 import { getDeliveryOperationWindow, getDeliveryOperationZone } from "@/lib/deliveryOperations";
+import type { DeliverySlipMealChoice, DeliverySlipMealChoices } from "@/lib/deliverySlipMealChoices";
 import { getOperationsDisplayReference } from "@/lib/operationsBoard";
 import {
   buildKitchenV2Presentation,
@@ -59,7 +60,20 @@ function line2(item: UnifiedQueueItem): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-export function buildDeliverySlip(item: UnifiedQueueItem): DeliverySlip {
+/** Meals the customer has not picked, so the operator may name them on paper. */
+export function getChefChoiceCards(item: UnifiedQueueItem) {
+  return buildKitchenV2Presentation(item).cards.filter((card) => card.type === "chef_choice");
+}
+
+function chosenMealName(title: string, choice: DeliverySlipMealChoice | undefined): string {
+  if (!choice || (!choice.protein && !choice.carbs.length)) return title;
+  return [choice.protein || title, ...choice.carbs].join(" + ");
+}
+
+export function buildDeliverySlip(
+  item: UnifiedQueueItem,
+  choices: DeliverySlipMealChoices = {}
+): DeliverySlip {
   const kitchen = buildKitchenV2Presentation(item);
   const oneTime = isOneTimeOrder(item);
   const order = oneTime ? buildOperationsOrderPresentation(item) : null;
@@ -67,7 +81,7 @@ export function buildDeliverySlip(item: UnifiedQueueItem): DeliverySlip {
   const zone = getDeliveryOperationZone(item);
 
   let meals: DeliverySlipLine[] = kitchen.cards.map((card) => ({
-    name: card.title,
+    name: card.type === "chef_choice" ? chosenMealName(card.title, choices[card.key]) : card.title,
     quantity: card.quantity,
     details: [
       ...selectedMealDetails(card).filter((detail) => !detail.endsWith(`: ${card.title}`)),
