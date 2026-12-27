@@ -6,6 +6,7 @@ import {
   MapPin,
   PackageOpen,
   Phone,
+  Printer,
   Search,
   Store,
   Truck,
@@ -30,6 +31,7 @@ import {
 } from "./OperationsDeliveryPreparation";
 import { OperationsOrderDetailsDialog } from "./OperationsOrderDetailsDialog";
 import { OperationsOrderItemSummary } from "./OperationsOrderItemSummary";
+import { printDeliverySlip } from "./printDeliverySlip";
 
 interface OperationsQueueTableProps {
   items: UnifiedQueueItem[];
@@ -223,12 +225,14 @@ function ActionButtons({
   onAction,
   onFulfill,
   onDetails,
+  showPrint,
 }: {
   item: UnifiedQueueItem;
   pendingActions?: PendingOperationsActions;
   onAction: OperationsQueueTableProps["onAction"];
   onFulfill?: OperationsQueueTableProps["onFulfill"];
   onDetails: (item: UnifiedQueueItem) => void;
+  showPrint: boolean;
 }) {
   const actions = getVisibleActions(item);
   const { primary, secondary } = splitActions(actions);
@@ -285,10 +289,18 @@ function ActionButtons({
           </div>
         </div>
       ) : null}
-      <Button size="sm" variant="outline" onClick={() => onDetails(item)} className="min-h-10">
-        <Eye className="ml-1.5 h-3.5 w-3.5" />
-        عرض التفاصيل الكاملة
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => onDetails(item)} className="min-h-10">
+          <Eye className="ml-1.5 h-3.5 w-3.5" />
+          عرض التفاصيل الكاملة
+        </Button>
+        {showPrint ? (
+          <Button size="sm" variant="outline" onClick={() => printDeliverySlip(item)} className="min-h-10">
+            <Printer className="ml-1.5 h-3.5 w-3.5" />
+            طباعة للمندوب
+          </Button>
+        ) : null}
+      </div>
       {!actions.length ? (
         <p className="w-full text-xs text-muted-foreground">
           لا توجد إجراءات متاحة من النظام الآن
@@ -437,6 +449,7 @@ function OperationsQueueCard({
           onAction={onAction}
           onFulfill={onFulfill}
           onDetails={onDetails}
+          showPrint={showDeliveryPreparation && item.mode === "delivery"}
         />
       </div>
     </article>
