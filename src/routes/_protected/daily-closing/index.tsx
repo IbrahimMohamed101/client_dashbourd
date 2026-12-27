@@ -6,6 +6,7 @@ import { AlertTriangle, Check, CheckCircle2, ClipboardCheck, ChevronDown, Chevro
 
 import api from "@/lib/apis";
 import { useAuth } from "@/hooks/useAuth";
+import { posChannelLabel } from "@/features/pos/posSaleChannels";
 import { getTodayKSADate } from "@/utils/ksaDate";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -69,6 +70,10 @@ type Summary = {
   localRecordedHalala: number; localDifferenceHalala: number; overallDifferenceHalala: number;
   recordedPlusReceivablesHalala: number; subscriptionCountDifference: number;
 };
+type ChannelRow = {
+  id: string; label?: string | null; invoiceCount: number; grossHalalas: number;
+  refundCount: number; refundsHalalas: number; netHalalas: number;
+};
 type ServerExpectedTotals = {
   businessDate: string;
   pos: {
@@ -81,6 +86,9 @@ type ServerExpectedTotals = {
     restaurantNetworkHalalas: number;
     restaurantExternalRefundHalalas: number;
     appReceivableByChannelHalalas: Record<string, number>;
+    appRefundCashHalalas?: number;
+    appRefundNetworkHalalas?: number;
+    channels?: ChannelRow[];
     unresolvedRefundInvoiceCount: number;
   };
   subscriptions: { paymentCount: number; cashHalalas: number; visaHalalas: number };
@@ -107,6 +115,8 @@ type ClosingView = ClosingValues & {
   closingVersion: ClosingVersion; calculationMode: string;
   requiresReason: boolean; reasonCodes: string[];
   automatic: Automatic; summary: Summary; expectedTotals: ServerExpectedTotals; reconciliation: Reconciliation;
+  posActivation?: { available: boolean; code: string | null; message: string | null };
+  posAfterClosing?: { invoiceCount: number; refundCount: number; netHalalas: number } | null;
   submittedAt: string | null; approvedAt: string | null;
   history: { actor: string; action: string; reason: string; at: string }[];
   returnedSnapshots?: { actor: string; reason: string; at: string; snapshot: { closingVersion: ClosingVersion; expectedTotals: ServerExpectedTotals } }[];
@@ -120,11 +130,10 @@ type FormState = {
   confirmedCount: string; discrepancyReason: string; notes: string;
 };
 
-const appChannelName = (channel: string) =>
-  ({ hungerstation: "هنجرستيشن", keeta: "كيتا" })[channel.toLowerCase() as "hungerstation" | "keeta"] || channel;
-
 const moneySar = (halala: number) =>
   new Intl.NumberFormat("ar-SA", { style: "currency", currency: "SAR", minimumFractionDigits: 2 }).format(halala / 100);
+const plainSar = (halala: number) =>
+  new Intl.NumberFormat("ar-SA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(halala / 100);
 const inputSar = (halala: number) => (halala / 100).toFixed(2);
 const toHalala = (value: string) => Math.round(Number(value) * 100);
 const reasonMessages: Record<string, string> = {
@@ -236,6 +245,17 @@ function DailyClosingPage() {
     setShowCountCorrection(null);
     setShowExtraNotes(null);
   };
+  const activate = useMutation({
+    mutationFn: async () =>
+      (await api.post<ClosingResponse>(`/api/dashboard/daily-closings/${date}/activate-pos`, {})).data.data,
+    onSuccess: () => {
+      // Every open day may have switched to cashier invoices, not only this one.
+      setEdited(false);
+      toast.success("اتفعّل التقفيل التلقائي من فواتير الكاشير");
+      return queryClient.invalidateQueries({ queryKey: ["daily-cash-closing"] });
+    },
+    onError: (e) => toast.error(formatError(e)),
+  });
   const action = useMutation({
     mutationFn: async (kind: "save" | "submit" | "approve" | "return") => {
       if (kind === "save" || kind === "submit") {
@@ -292,6 +312,12 @@ function DailyClosingPage() {
   const difference = isPosV2 ? cashDifference + networkDifference : (view?.summary?.overallDifferenceHalala ?? 0);
   // Preserve external-refund adjustments already included in expected.totalHalalas.
   const reconciledTotal = expectedTotal + difference;
+  const channelRows = pos?.channels ?? [];
+  const channelName = (id: string) => {
+    const label = channelRows.find(row => row.id === id)?.label;
+    return posChannelLabel(id, label ? [{ id, label }] : undefined);
+  };
+  const appRefundsFromTill = (pos?.appRefundCashHalalas ?? 0) + (pos?.appRefundNetworkHalalas ?? 0);
   const appChannels = Object.entries(pos?.appReceivableByChannelHalalas ?? {})
     .sort(([left], [right]) => left.localeCompare(right, "ar"));
   const count = form.confirmedCount.trim() ? Number(form.confirmedCount) : automatic?.count ?? 0;
@@ -335,8 +361,8 @@ function DailyClosingPage() {
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">بيسك دايت / حسابات المطعم</p>
               <h1 className="text-xl font-bold tracking-tight sm:text-2xl">تقفيلة اليوم</h1>
-              <Badge variant="outline">{isPosV2 ? "POS_V2" : "LEGACY_V1"}</Badge>
-              <p className="max-w-lg text-sm leading-6 text-muted-foreground">{isPosV2 ? "مبيعات المطعم والتطبيقات من POS تلقائيًا؛ سجّل المعدود والقنوات الخارجية فقط." : "سجّل مبيعات كل مصدر، ثم طابق الكاش والشبكة مع إجمالي اليوم."}</p>
+              <Badge variant="outline">{isPosV2 ? "تلقائي من فواتير الكاشير" : "إدخال يدوي"}</Badge>
+              <p className="max-w-lg text-sm leading-6 text-muted-foreground">{isPosV2 ? "مبيعات كل قناة بتيجي من فواتير الكاشير لوحدها؛ اكتب الكاش والشبكة اللي عدّيتهم بس." : "سجّل مبيعات كل مصدر، ثم طابق الكاش والشبكة مع إجمالي اليوم."}</p>
             </div>
           </div>
           <Badge variant="outline" className="h-8 rounded-full bg-background px-3 text-xs font-medium">
@@ -366,6 +392,25 @@ function DailyClosingPage() {
           : view ? (
             <>
               {isPosV2 && !hasServerTotals && errorNotice("لم تصل إجماليات expectedTotals من السيرفر. حدّث البيانات قبل إرسال التقفيلة؛ لن نستخدم الحساب المحلي كبديل.")}
+              {view.posActivation?.available && <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                <div className="space-y-1">
+                  <p className="font-semibold">خلّي مبيعات القنوات تيجي لوحدها من الكاشير</p>
+                  <p className="text-sm leading-6 text-muted-foreground">من يوم <bdi>{date}</bdi> وبعده، المطعم وكل التطبيقات هيتحسبوا من الفواتير بدل الكتابة. الأيام اللي قبله مش هتتغير، ومفيش رجوع للطريقة اليدوية بعد التفعيل.</p>
+                </div>
+                <Button className="h-11 shrink-0 rounded-xl" disabled={activate.isPending || action.isPending}
+                  onClick={() => {
+                    if (window.confirm(`تشغيل التقفيل التلقائي من يوم ${date}؟ مش هينفع يرجع يدوي بعد كده.`)) activate.mutate();
+                  }}>
+                  {activate.isPending ? "جارٍ التفعيل..." : "تفعيل التقفيل التلقائي"}
+                </Button>
+              </div>}
+              {view.posActivation?.code === "POS_CLOSING_SAVED_CLOSING_EXISTS" && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
+                مينفعش التقفيل التلقائي يبدأ من اليوم ده: {view.posActivation.message}
+              </div>}
+              {view.posAfterClosing && <div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>بعد إرسال التقفيلة اتسجّل على نفس اليوم {view.posAfterClosing.invoiceCount} فاتورة و{view.posAfterClosing.refundCount} مرتجع بصافي <bdi>{moneySar(view.posAfterClosing.netHalalas)}</bdi>، ومش محسوبين هنا.{status === "submitted" ? " رجّع التقفيلة للتعديل وابعتها تاني علشان يدخلوا." : ""}</span>
+              </div>}
               <section aria-label="ملخص التقفيلة" className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="space-y-1">
@@ -411,21 +456,40 @@ function DailyClosingPage() {
                       <Value label="المرتجعات (عدد / مبلغ)" value={hasServerTotals ? `${pos?.refundCount ?? 0} / ${moneySar(pos?.refundsHalalas ?? 0)}` : "—"} />
                       <Value label="صافي مبيعات الكاشير" value={hasServerTotals ? moneySar(pos?.netHalalas ?? 0) : "—"} />
                     </div>}
+                    {channelRows.length > 0 && <div className="overflow-x-auto rounded-2xl border border-border/70">
+                      <table aria-label="مبيعات كل قناة من الكاشير" className="w-full text-sm">
+                        <thead className="bg-muted/40 text-xs text-muted-foreground">
+                          <tr>{["القناة", "الفواتير", "المبيعات", "المرتجع", "الصافي"].map(title =>
+                            <th key={title} scope="col" className="px-2 py-2 text-start font-medium sm:px-4">{title}</th>)}</tr>
+                        </thead>
+                        <tbody>{channelRows.map(row => <tr key={row.id} className="border-t tabular-nums">
+                          <th scope="row" className="px-2 py-3 text-start font-semibold sm:px-4">{channelName(row.id)}</th>
+                          <td className="px-2 py-3 sm:px-4">{row.invoiceCount}</td>
+                          <td className="px-2 py-3 sm:px-4"><bdi>{plainSar(row.grossHalalas)}</bdi></td>
+                          <td className="px-2 py-3 sm:px-4"><bdi>{plainSar(row.refundsHalalas)}</bdi></td>
+                          <td className="px-2 py-3 font-bold sm:px-4"><bdi>{plainSar(row.netHalalas)}</bdi></td>
+                        </tr>)}</tbody>
+                      </table>
+                      {!isPosV2 && <p className="border-t px-4 py-2 text-xs text-muted-foreground">للمراجعة فقط: المسجّل على الكاشير، ومش داخل في حساب التقفيلة اليدوية.</p>}
+                    </div>}
                     {isPosV2 && <div aria-label="مستحقات التطبيقات من POS" className="space-y-3 rounded-2xl border border-border/70 p-4">
                       <h3 className="text-sm font-semibold">مستحقات كل تطبيق — من فواتير الكاشير</h3>
                       {appChannels.length ? appChannels.map(([channel, amount]) =>
                         <div key={channel} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                          <span>{appChannelName(channel)}</span>
+                          <span>{channelName(channel)}</span>
                           <strong dir="ltr" className="tabular-nums">{moneySar(amount)}</strong>
                         </div>) : <p className="text-xs text-muted-foreground">لا توجد مستحقات تطبيقات مسجلة لهذا اليوم.</p>}
+                      {appRefundsFromTill > 0 && <p className="text-xs text-muted-foreground">
+                        فيه مرتجعات تطبيقات اتدفعت من عندك: كاش <bdi>{moneySar(pos?.appRefundCashHalalas ?? 0)}</bdi> وشبكة <bdi>{moneySar(pos?.appRefundNetworkHalalas ?? 0)}</bdi>. اتخصمت من الكاش والشبكة المتوقعين، مش من مستحق التطبيق.
+                      </p>}
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm font-semibold">
                         <span>إجمالي مستحقات التطبيقات</span>
                         <strong dir="ltr" className="tabular-nums">{hasServerTotals ? moneySar(expectedApps) : "—"}</strong>
                       </div>
                     </div>}
                     <div className="space-y-2 border-t pt-4">
-                      <h3 className="text-sm font-semibold">{isPosV2 ? "قنوات أخرى غير مسجلة في POS" : "البيانات اليدوية للقنوات"}</h3>
-                      <p className="text-xs text-muted-foreground">{isPosV2 ? "القنوات الأخرى تُضاف للمستحقات فقط عند الحفظ، ولا تُضاف للكاش أو الشبكة." : "هذه القيم أساس حساب التقفيلة القديمة LEGACY_V1."}</p>
+                      <h3 className="text-sm font-semibold">{isPosV2 ? "قنوات مش بتتسجل على الكاشير" : "البيانات اليدوية للقنوات"}</h3>
+                      <p className="text-xs text-muted-foreground">{isPosV2 ? "القنوات الأخرى تُضاف للمستحقات فقط عند الحفظ، ولا تُضاف للكاش أو الشبكة." : "التقفيلة دي بتتحسب من الأرقام اللي بتكتبها هنا."}</p>
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       {!isPosV2 && <>
@@ -527,7 +591,7 @@ function DailyClosingPage() {
                         <span>فرق التحصيل المحلي</span><strong dir="ltr">{moneySar(view?.summary?.localDifferenceHalala ?? 0)}</strong>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span>الفرق الكلي — LEGACY_V1</span><strong dir="ltr">{moneySar(view?.summary?.overallDifferenceHalala ?? 0)}</strong>
+                        <span>الفرق الكلي</span><strong dir="ltr">{moneySar(view?.summary?.overallDifferenceHalala ?? 0)}</strong>
                       </div>
                     </div>}
                     {isPosV2 && <div aria-label="التوقعات والتسوية المالية" className="space-y-3 rounded-2xl bg-muted/40 p-4">
