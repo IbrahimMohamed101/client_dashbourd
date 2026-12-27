@@ -23,31 +23,22 @@ const fallbackSeller: PosSeller = {
 function amount(halalas: number) { return formatPreviewAmount(halalas); }
 
 const PRINT_HOST_ID = "pos-print-host";
-const PRINT_PAGE_STYLE_ID = "pos-print-page";
 // The roll is 80mm wide; the print head covers ~72mm of it, so the receipt
 // keeps a 4mm gutter on each side (80 - 2*4 = 72mm of text).
 const ROLL_WIDTH_MM = 80;
 
 /*
  * Print a copy of the receipt from a host mounted on <body> rather than from
- * where it sits, and give that host a page box of its own.
+ * where it sits: the receipt lives inside the radix dialog, which centers
+ * itself with a CSS translate and clips its own height, so anchoring it to the
+ * page from inside the dialog landed it off the paper.
  *
- * Two separate things were breaking the printed receipt on the 80mm roll:
+ * The host is at most the roll width and pinned to the left edge, so amounts
+ * stay on the paper even when the driver reports a page wider than the roll.
  *
- * 1. The receipt lives inside the radix dialog, which centers itself with a
- *    CSS translate and clips its own height. A translated ancestor is the
- *    containing block for position:fixed/absolute, so any attempt to anchor
- *    the receipt to the page from inside the dialog resolved against the
- *    translated box instead and landed off the paper.
- *
- * 2. Without an explicit @page size the browser lays the receipt out inside
- *    whatever page box the printer driver reports, which on a thermal driver
- *    is often wider than the roll. Every "justify-between" total then puts its
- *    amount at the far edge of that page box — past the physical paper — so the
- *    labels printed with no amounts next to them. Declaring the page size as
- *    the roll width, with a height measured from the receipt itself, makes the
- *    page box the receipt: the browser then maps that page onto the paper
- *    instead of laying the receipt out across a wider canvas and clipping it.
+ * Do not give @page a size matching the receipt: when the driver's paper is
+ * longer, the browser centers the smaller page on it and feeds centimetres of
+ * blank paper before the first line.
  */
 function printReceipt() {
   const source = document.getElementById("pos-printable-receipt");
@@ -63,26 +54,12 @@ function printReceipt() {
   document.body.appendChild(host);
 
   const print = () => {
-    // The host is laid out at the roll width on screen too (hidden, see the
-    // stylesheet), so this measurement is the printed height.
-    const heightPx = clone.getBoundingClientRect().height;
-    const heightMm = Math.max(40, Math.ceil((heightPx * 25.4) / 96) + 3);
-    let pageStyle = document.getElementById(PRINT_PAGE_STYLE_ID) as HTMLStyleElement | null;
-    if (!pageStyle) {
-      pageStyle = document.createElement("style");
-      pageStyle.id = PRINT_PAGE_STYLE_ID;
-      document.head.appendChild(pageStyle);
-    }
-    pageStyle.textContent =
-      `@media print { @page { size: ${ROLL_WIDTH_MM}mm ${heightMm}mm; margin: 0; } }`;
-
     let done = false;
     const cleanup = () => {
       if (done) return;
       done = true;
       window.removeEventListener("afterprint", cleanup);
       document.getElementById(PRINT_HOST_ID)?.remove();
-      document.getElementById(PRINT_PAGE_STYLE_ID)?.remove();
     };
     window.addEventListener("afterprint", cleanup);
     try {
@@ -95,9 +72,8 @@ function printReceipt() {
     }
   };
 
-  // Measure with the real webfont in place, otherwise the height (and so the
-  // page box) is computed for a fallback font. When the fonts are already
-  // loaded (the normal case) print straight away, so the click stays a single
+  // Print with the real webfont in place. When the fonts are already loaded
+  // (the normal case) print straight away, so the click stays a single
   // synchronous print call.
   const fonts = typeof document !== "undefined" ? document.fonts : undefined;
   if (fonts && fonts.status !== "loaded" && fonts.ready) {
@@ -144,16 +120,13 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
           <DialogDescription>{staging ? "تجريبية — Staging. لا تمثل مستندًا ضريبيًا مُصدرًا." : "مستند نقطة البيع — بيانات المبالغ والرمز من السيرفر."}</DialogDescription>
         </DialogHeader>
         {/*
-          * #pos-print-host is the copy printReceipt() mounts on <body>. Its
-          * layout rules live OUTSIDE the @media print block on purpose: the
-          * host is laid out at the roll width while it is still hidden on
-          * screen, so printReceipt() can measure the height it will print at
-          * and size the @page box to it. Only the "show the host, hide the
-          * app" switch is print-only.
+          * #pos-print-host is the copy printReceipt() mounts on <body>. It
+          * takes no space on screen; only the @media print block shows it and
+          * hides the app.
           */}
         <style>{String.raw`
           #pos-print-host {
-            width: ${ROLL_WIDTH_MM}mm; max-width: ${ROLL_WIDTH_MM}mm;
+            width: 100%; max-width: ${ROLL_WIDTH_MM}mm;
             height: 0; overflow: hidden;
             margin: 0; padding: 0; border: 0;
             background: #fff; color: #000;
@@ -164,7 +137,7 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
           }
           #pos-print-host .pos-receipt {
             box-sizing: border-box;
-            width: 100%; padding: 0 4mm;
+            width: 100%; padding: 2mm 4mm;
             background: #fff; color: #000;
             font-size: 11px; line-height: 1.3;
           }
@@ -174,13 +147,16 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
           #pos-print-host th, #pos-print-host td {
             padding: 2px 1px; font-size: 10px; overflow-wrap: anywhere;
           }
+          #pos-print-host tr { break-inside: avoid; }
           #pos-print-host .pos-amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
           #pos-print-host .pos-total-row { display: flex; justify-content: space-between; gap: 4px; }
           #pos-print-host .pos-total-row > span { min-width: 0; }
           @media print {
-            html, body {
+            @page { margin: 0; }
+            /* The id outranks the scroll lock the open dialog puts on body. */
+            html, body:not(#pos-print-host) {
               margin: 0 !important; padding: 0 !important;
-              background: #fff !important;
+              background: #fff !important; overflow: visible !important;
             }
             /*
              * Everything except the print host and its contents. A
@@ -196,14 +172,12 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
               position: static !important;
               /*
                * A normal block at the top of the page, pinned to the physical
-               * LEFT edge (the side the print head starts from) even if a
-               * driver ignores @page and hands the browser a page box wider
-               * than the roll: the auto right margin absorbs the extra width.
-               * Static rather than absolute so a height that comes out a few
-               * millimetres short runs onto a second page instead of being
-               * clipped away.
+               * LEFT edge (the side the print head starts from): the auto
+               * right margin absorbs any extra page width. Static rather than
+               * absolute so a long receipt runs onto a second page instead of
+               * being clipped away.
                */
-              width: 80mm !important; max-width: 80mm !important;
+              width: 100% !important; max-width: ${ROLL_WIDTH_MM}mm !important;
               margin: 0 auto 0 0 !important; padding: 0 !important;
             }
             #pos-print-host * { visibility: visible !important; overflow: visible !important; }
