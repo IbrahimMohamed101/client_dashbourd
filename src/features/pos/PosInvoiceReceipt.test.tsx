@@ -51,12 +51,14 @@ describe("POS receipt channel labels", () => {
 
 describe("POS receipt printing", () => {
   it("prints a copy mounted on <body>, outside the translated dialog", async () => {
-    const printed: Array<{ hostParentIsBody: boolean; hostHasReceiptContent: boolean }> = [];
+    const printed: Array<{ hostParentIsBody: boolean; hostHasReceiptContent: boolean; sizesPage: boolean }> = [];
     const print = vi.fn(() => {
       const host = document.getElementById("pos-print-host");
       printed.push({
         hostParentIsBody: host?.parentElement === document.body,
         hostHasReceiptContent: !!host?.textContent?.includes("الإجمالي شامل الضريبة"),
+        sizesPage: [...document.querySelectorAll("style")].some((style) =>
+          /@page\s*{[^}]*size/.test(style.textContent ?? "")),
       });
     });
     vi.stubGlobal("print", print);
@@ -68,7 +70,9 @@ describe("POS receipt printing", () => {
     // inside the dialog it inherits an un-overridable `translate`, which puts
     // it off the page and prints blank paper.
     expect(print).toHaveBeenCalledTimes(1);
-    expect(printed).toEqual([{ hostParentIsBody: true, hostHasReceiptContent: true }]);
+    // A page sized to the receipt gets centered on longer driver paper, which
+    // feeds centimetres of blank paper before the first line.
+    expect(printed).toEqual([{ hostParentIsBody: true, hostHasReceiptContent: true, sizesPage: false }]);
 
     // ...and the copy must not be left behind in the live DOM afterwards.
     window.dispatchEvent(new Event("afterprint"));
