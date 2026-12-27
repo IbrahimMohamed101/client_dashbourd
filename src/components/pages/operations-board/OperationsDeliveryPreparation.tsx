@@ -3,28 +3,13 @@ import { Badge } from "@/components/ui/badge";
 import { OperationsManualAddonPreparation } from "./OperationsManualAddonPreparation";
 import {
   resolveOperationsLocalizedText,
+  selectedMealDetails,
   type PresentedKitchenV2,
 } from "@/lib/operationsKitchenV2Presentation";
 import type { UnifiedQueueItem } from "@/types/dashboardOpsTypes";
 
 function countSelectedItems(group: PresentedKitchenV2["addonGroups"][number]): number {
   return group.items.reduce((sum, item) => sum + item.quantity, 0);
-}
-
-function selectedMealDetails(card: PresentedKitchenV2["cards"][number]): string[] {
-  const details = [
-    card.product ? `الصنف: ${card.product.name}${card.product.grams ? ` (${card.product.grams} جم)` : ""}` : null,
-    card.protein ? `البروتين: ${card.protein.name}${card.protein.grams ? ` (${card.protein.grams} جم)` : ""}` : null,
-    ...card.carbs.map((carb) => `الكارب: ${carb.name}${carb.grams ? ` (${carb.grams} جم)` : ""}`),
-    card.salad ? `السلطة: ${card.salad.name}` : null,
-    ...card.sections.flatMap((section) =>
-      section.items.map((item) =>
-        `${section.label}: ${item.name} ×${item.quantity}${item.grams ? ` (${item.grams} جم)` : ""}`
-      )
-    ),
-    ...card.lines,
-  ];
-  return [...new Set(details.filter((line): line is string => Boolean(line?.trim())))];
 }
 
 export function OperationsDeliveryAddonBadges({

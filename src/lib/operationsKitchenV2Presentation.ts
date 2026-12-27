@@ -389,3 +389,20 @@ export function buildKitchenV2Presentation(item: UnifiedQueueItem): PresentedKit
     searchText,
   };
 }
+
+/** Human-readable component lines of one prepared meal, without repeats. */
+export function selectedMealDetails(card: PresentedKitchenCard): string[] {
+  const details = [
+    card.product ? `الصنف: ${card.product.name}${card.product.grams ? ` (${card.product.grams} جم)` : ""}` : null,
+    card.protein ? `البروتين: ${card.protein.name}${card.protein.grams ? ` (${card.protein.grams} جم)` : ""}` : null,
+    ...card.carbs.map((carb) => `الكارب: ${carb.name}${carb.grams ? ` (${carb.grams} جم)` : ""}`),
+    card.salad ? `السلطة: ${card.salad.name}` : null,
+    ...card.sections.flatMap((section) =>
+      section.items.map((item) =>
+        `${section.label}: ${item.name} ×${item.quantity}${item.grams ? ` (${item.grams} جم)` : ""}`
+      )
+    ),
+    ...card.lines,
+  ];
+  return [...new Set(details.filter((line): line is string => Boolean(line?.trim())))];
+}
