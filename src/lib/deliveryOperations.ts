@@ -1,3 +1,4 @@
+import { getDeliveryAddressPresentation } from "@/lib/deliveryAddress";
 import { safeText } from "@/lib/operationsBoard";
 import type {
   DashboardOpsStatusFilter,
@@ -593,4 +594,27 @@ export function filterDeliveryOperationsByQuery(
   query?: string
 ): UnifiedQueueItem[] {
   return items.filter((item) => matchesDeliverySearch(item, query));
+}
+
+/**
+ * One-line address for a delivery card. The backend sends separate address
+ * fields, and the summary is only line1 when there is one, so the remaining
+ * fields are appended in that case; any other summary is already complete.
+ */
+export function getDeliveryCardAddress(item: UnifiedQueueItem): string {
+  const enriched = enrichDeliveryOperationItem(item);
+  const { summary, details } = getDeliveryAddressPresentation(enriched);
+  const address = getDeliveryAddress(enriched);
+  if (summary !== asString(address?.line1)) return summary;
+
+  return [
+    summary,
+    asString(address?.line2),
+    ...details
+      // Numbers always stay: "3" may appear in line1 as part of something else.
+      .filter(({ value }) => /^\d+$/.test(value) || !summary.includes(value))
+      .map(({ label, value }) => `${label}: ${value}`),
+  ]
+    .filter(Boolean)
+    .join("، ");
 }
