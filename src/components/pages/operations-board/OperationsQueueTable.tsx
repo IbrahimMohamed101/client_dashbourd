@@ -6,7 +6,6 @@ import {
   MapPin,
   PackageOpen,
   Phone,
-  Printer,
   Search,
   Store,
   Truck,
@@ -25,6 +24,7 @@ import { buildKitchenV2Presentation } from "@/lib/operationsKitchenV2Presentatio
 import { buildOperationsOrderPresentation } from "@/lib/operationsOrderPresentation";
 import type { QueueAction, UnifiedQueueItem } from "@/types/dashboardOpsTypes";
 import { isOneTimeOrder, isPickupRequest } from "@/types/dashboardOpsTypes";
+import { DeliverySlipPrintButton } from "./DeliverySlipPrintButton";
 import { OperationsKitchenV2Summary } from "./OperationsKitchenV2Summary";
 import {
   OperationsDeliveryAddonBadges,
@@ -32,7 +32,6 @@ import {
 } from "./OperationsDeliveryPreparation";
 import { OperationsOrderDetailsDialog } from "./OperationsOrderDetailsDialog";
 import { OperationsOrderItemSummary } from "./OperationsOrderItemSummary";
-import { printDeliverySlip } from "./printDeliverySlip";
 
 interface OperationsQueueTableProps {
   items: UnifiedQueueItem[];
@@ -295,10 +294,7 @@ function ActionButtons({
           عرض التفاصيل الكاملة
         </Button>
         {showPrint ? (
-          <Button size="sm" variant="outline" onClick={() => printDeliverySlip(item)} className="min-h-10">
-            <Printer className="ml-1.5 h-3.5 w-3.5" />
-            طباعة للمندوب
-          </Button>
+          <DeliverySlipPrintButton item={item} />
         ) : null}
       </div>
       {!actions.length ? (

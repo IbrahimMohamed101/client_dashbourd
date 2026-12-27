@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import axios from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OperationsQueueTable } from "../src/components/pages/operations-board/OperationsQueueTable";
 import { getAllDeliveryOperationItems, getDeliveryCardAddress } from "../src/lib/deliveryOperations";
 import { buildDeliverySlip } from "../src/lib/deliverySlip";
+import { readDeliverySlipMealMenu } from "../src/lib/deliverySlipMealChoices";
 import { normalizeOperationsQueueItem } from "../src/lib/operationsBoard";
 
 const chefCard = (id: string, grams = 150) => ({
@@ -72,11 +74,38 @@ const table = (courier: boolean) => (
   </QueryClientProvider>
 );
 
-beforeEach(() => vi.stubGlobal("print", vi.fn()));
+const option = (ar: string) => ({ name: ar, nameI18n: { ar, en: "" } });
+const menuResponse = {
+  status: true,
+  data: {
+    builderCatalog: {
+      sections: [
+        { key: "beef", products: [{ optionGroups: [{ key: "beef", sourceKey: "proteins", options: [option("كفتة"), option("ستيك")] }] }] },
+        { key: "premium", products: [{ optionGroups: [{ key: "proteins", options: [option("سالمون"), option("كفتة")] }] }] },
+        { key: "carbs", products: [{ optionGroups: [{ key: "carbs", options: [option("رز برياني"), option("خضار مشوي")] }] }] },
+        { key: "ready", products: [{ optionGroups: [{ key: "sauces", options: [option("صوص")] }] }] },
+      ],
+    },
+  },
+};
+
+const printedSlip = () => {
+  let text = "";
+  vi.mocked(window.print).mockImplementation(() => {
+    text = document.getElementById("delivery-slip-print-host")?.textContent ?? "";
+  });
+  return () => text;
+};
+
+beforeEach(() => {
+  vi.stubGlobal("print", vi.fn());
+  vi.spyOn(axios, "get").mockResolvedValue({ data: menuResponse });
+});
 afterEach(() => {
   window.dispatchEvent(new Event("afterprint"));
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("courier delivery slip", () => {
@@ -108,15 +137,13 @@ describe("courier delivery slip", () => {
   });
 
   it("prints from the courier card even when no actions remain, then cleans up", async () => {
-    let printed = "";
-    vi.mocked(window.print).mockImplementation(() => {
-      printed = document.getElementById("delivery-slip-print-host")?.textContent ?? "";
-    });
+    const printed = printedSlip();
     render(table(true));
     await userEvent.click(screen.getByRole("button", { name: "طباعة للمندوب" }));
+    await userEvent.click(screen.getByRole("button", { name: "طباعة" }));
     expect(window.print).toHaveBeenCalledTimes(1);
     for (const text of ["عميل تجريبي", "+966500000000", "عدد الأصناف: 5", "اختيار الشيف", "بروتين بار", "الصفا"]) {
-      expect(printed).toContain(text);
+      expect(printed()).toContain(text);
     }
     window.dispatchEvent(new Event("afterprint"));
     expect(document.getElementById("delivery-slip-print-host")).toBeNull();
@@ -148,5 +175,59 @@ describe("courier delivery slip", () => {
     render(<OperationsQueueTable items={[order]} isPending={false} onAction={vi.fn()} />);
     expect(screen.getByText("برج السلام")).toBeTruthy();
     expect(screen.queryByText("الفرع غير محدد")).toBeNull();
+  });
+
+  it("reads protein and carb names from the customer menu", () => {
+    expect(readDeliverySlipMealMenu(menuResponse)).toEqual({
+      proteins: ["كفتة", "ستيك", "سالمون"],
+      carbs: ["رز برياني", "خضار مشوي"],
+    });
+    expect(readDeliverySlipMealMenu(null)).toEqual({ proteins: [], carbs: [] });
+  });
+
+  it("prints the picked meals, leaves the rest as chef choice, and saves nothing", async () => {
+    const post = vi.spyOn(axios.Axios.prototype, "request");
+    const printed = printedSlip();
+    render(table(true));
+    await userEvent.click(screen.getByRole("button", { name: "طباعة للمندوب" }));
+    const meal = within(screen.getByRole("group", { name: "الوجبة 1" }));
+    await meal.findByRole("option", { name: "كفتة" });
+    await userEvent.selectOptions(meal.getByLabelText("البروتين"), "كفتة");
+    await userEvent.selectOptions(meal.getByLabelText("الكارب"), "رز برياني");
+    await userEvent.selectOptions(meal.getByLabelText("كارب ثانٍ"), "خضار مشوي");
+    await userEvent.click(screen.getByRole("button", { name: "طباعة" }));
+
+    expect(printed()).toContain("كفتة + رز برياني + خضار مشوي");
+    expect(printed()).toContain("اختيار الشيف");
+    expect(printed()).toContain("عدد الأصناف: 5");
+    expect(post).not.toHaveBeenCalled();
+    // The menu endpoint rejects dashboard tokens; none may be sent.
+    expect(vi.mocked(axios.get).mock.calls[0][1]?.headers).toBeUndefined();
+  });
+
+  it("still prints when the menu cannot be loaded", async () => {
+    vi.mocked(axios.get).mockRejectedValue(new Error("offline"));
+    const printed = printedSlip();
+    render(table(true));
+    await userEvent.click(screen.getByRole("button", { name: "طباعة للمندوب" }));
+    await screen.findByRole("alert", {}, { timeout: 4000 });
+    await userEvent.click(screen.getByRole("button", { name: "طباعة" }));
+    expect(printed()).toContain("اختيار الشيف");
+  });
+
+  it("prints straight away when every meal is already chosen", async () => {
+    const item = deliveryItem({
+      kitchen: {
+        version: "v2", mealCount: 1, addonGroups: [], warnings: [],
+        cards: [{ id: "m", type: "standard_meal", title: { ar: "ستيك + رز" }, quantity: 1 }],
+      },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <OperationsQueueTable items={[item]} isPending={false} onAction={vi.fn()} showDeliveryPreparation />
+      </QueryClientProvider>
+    );
+    await userEvent.click(screen.getByRole("button", { name: "طباعة للمندوب" }));
+    expect(window.print).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,15 +1,20 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { buildDeliverySlip } from "@/lib/deliverySlip";
+import type { DeliverySlipMealChoices } from "@/lib/deliverySlipMealChoices";
 import type { UnifiedQueueItem } from "@/types/dashboardOpsTypes";
 import { DeliverySlipDocument } from "./DeliverySlipDocument";
 
 const HOST_ID = "delivery-slip-print-host";
-// Same 80mm thermal roll as the POS receipt (see PosInvoiceReceipt.printReceipt).
-const ROLL_WIDTH_MM = 80;
 
+/*
+ * The slip is laid out for an 80mm roll and starts at the top of whatever paper
+ * the printer driver reports. Do not give @page a size matching the slip: when
+ * the driver's paper is longer, the browser centres the smaller page on it and
+ * feeds centimetres of blank paper before the first line.
+ */
 const SLIP_CSS = `
-  #${HOST_ID} { width: ${ROLL_WIDTH_MM}mm; height: 0; overflow: hidden; background: #fff; color: #000; }
+  #${HOST_ID} { display: none; background: #fff; color: #000; }
   #${HOST_ID} .slip { box-sizing: border-box; width: 100%; padding: 2mm 4mm; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
   #${HOST_ID} header { text-align: center; }
   #${HOST_ID} h1 { font-size: 14px; font-weight: 800; }
@@ -23,16 +28,18 @@ const SLIP_CSS = `
   #${HOST_ID} .slip-detail { font-size: 11px; }
   #${HOST_ID} .slip-qr { display: flex; flex-direction: column; align-items: center; gap: 1mm; margin-top: 2mm; font-size: 10px; }
   @media print {
-    html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+    @page { margin: 0; }
+    /* The id outranks the scroll lock an open dialog puts on body. */
+    html, body:not(#${HOST_ID}) { margin: 0 !important; padding: 0 !important; background: #fff !important; overflow: visible !important; }
     body *:not(#${HOST_ID}):not(#${HOST_ID} *) { display: none !important; }
-    #${HOST_ID} { height: auto; overflow: visible; margin: 0 auto 0 0; }
+    #${HOST_ID} { display: block; width: 100%; max-width: 80mm; margin: 0 auto 0 0; }
   }
 `;
 
 let cleanupPrevious: (() => void) | null = null;
 
 /** Prints only the courier slip for one delivery, never the dashboard around it. */
-export function printDeliverySlip(item: UnifiedQueueItem) {
+export function printDeliverySlip(item: UnifiedQueueItem, choices?: DeliverySlipMealChoices) {
   cleanupPrevious?.();
 
   const style = document.createElement("style");
@@ -43,7 +50,7 @@ export function printDeliverySlip(item: UnifiedQueueItem) {
   host.setAttribute("aria-hidden", "true");
   document.body.appendChild(host);
   const root = createRoot(host);
-  flushSync(() => root.render(<DeliverySlipDocument slip={buildDeliverySlip(item)} />));
+  flushSync(() => root.render(<DeliverySlipDocument slip={buildDeliverySlip(item, choices)} />));
 
   const cleanup = () => {
     if (cleanupPrevious !== cleanup) return;
@@ -58,12 +65,6 @@ export function printDeliverySlip(item: UnifiedQueueItem) {
   window.addEventListener("afterprint", cleanup);
   // Only tidies up for browsers that never fire afterprint.
   const timer = window.setTimeout(cleanup, 60_000);
-
-  // The page is sized to the slip so a thermal printer neither clips it nor
-  // feeds blank paper after it.
-  const heightPx = host.firstElementChild?.getBoundingClientRect().height ?? 0;
-  const heightMm = Math.max(ROLL_WIDTH_MM, Math.ceil((heightPx * 25.4) / 96) + 3);
-  style.textContent += `@media print { @page { size: ${ROLL_WIDTH_MM}mm ${heightMm}mm; margin: 0; } }`;
 
   window.print();
 }
