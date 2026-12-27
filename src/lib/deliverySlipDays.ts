@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { getAllDeliveryOperationItems } from "@/lib/deliveryOperations";
-import type { DeliverySlipMealChoices } from "@/lib/deliverySlipMealChoices";
+import type { DeliverySlipChoices } from "@/lib/deliverySlip";
 import { isOneTimeOrder, type UnifiedQueueItem } from "@/types/dashboardOpsTypes";
 import { fetchDashboardOpsList } from "@/utils/fetchDashboardOpsData";
 
@@ -31,14 +31,14 @@ export const deliverySlipDayQueryOptions = (date: string) =>
   });
 
 /**
- * Meals named for paper, by delivery day. Held in memory until the page is
+ * Meals and add-ons named for paper, by delivery day. Held in memory until the page is
  * reloaded, so changing the board date or reprinting does not lose them.
  */
-const rememberedChoices = new Map<string, DeliverySlipMealChoices>();
+const rememberedChoices = new Map<string, DeliverySlipChoices>();
 
-export const recallMealChoices = (item: UnifiedQueueItem): DeliverySlipMealChoices =>
+export const recallSlipChoices = (item: UnifiedQueueItem): DeliverySlipChoices =>
   rememberedChoices.get(item.id) ?? {};
 
-export const rememberMealChoices = (item: UnifiedQueueItem, choices: DeliverySlipMealChoices) => {
+export const rememberSlipChoices = (item: UnifiedQueueItem, choices: DeliverySlipChoices) => {
   rememberedChoices.set(item.id, choices);
 };

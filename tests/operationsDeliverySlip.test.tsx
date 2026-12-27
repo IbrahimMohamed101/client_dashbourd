@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OperationsQueueTable } from "../src/components/pages/operations-board/OperationsQueueTable";
 import { getAllDeliveryOperationItems, getDeliveryCardAddress } from "../src/lib/deliveryOperations";
 import { buildDeliverySlip } from "../src/lib/deliverySlip";
+import { getPendingSlipAddons } from "../src/lib/deliverySlipAddons";
 import { readDeliverySlipMealMenu } from "../src/lib/deliverySlipMealChoices";
 import api from "../src/lib/apis";
 import { normalizeOperationsQueueItem } from "../src/lib/operationsBoard";
@@ -230,6 +231,75 @@ describe("courier delivery slip", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "طباعة للمندوب" }));
     expect(window.print).toHaveBeenCalledTimes(1);
+  });
+
+  describe("add-on subscriptions", () => {
+    const plan = (id: string, ar: string, extra: Record<string, unknown> = {}) => ({
+      addonPlanId: id, balanceBucketId: `b-${id}`, labelI18n: { ar }, quantityPerDay: 1,
+      selectedTodayQty: 0, remainingQty: 5,
+      products: [{ productId: "1", name: `${ar} أول` }, { productId: "2", name: `${ar} ثانٍ` }],
+      ...extra,
+    });
+    const kitchen = (addonGroups: unknown[]) => ({ version: "v2", mealCount: 1, cards: [chefCard("a")], addonGroups, warnings: [] });
+    const group = (id: string | null, ar: string, name: string, quantity = 1) =>
+      ({ addonPlanId: id, labelI18n: { ar }, items: [{ name, quantity }] });
+
+    it("lists chosen snacks and juices, and flags subscriptions with nothing chosen", () => {
+      const slip = buildDeliverySlip(deliveryItem({
+        addonPlans: [plan("juice", "عصير", { selectedTodayQty: 1 }), plan("snack", "سناك")],
+        kitchen: kitchen([group("juice", "عصير", "عصير برتقال")]),
+      }));
+      expect(slip.addons).toEqual([{ name: "عصير برتقال", quantity: 1, details: ["عصير"] }]);
+      expect(slip.unnamedAddons).toEqual(["سناك"]);
+      // The courier counts the bag: only named items are in it.
+      expect(slip.itemCount).toBe(2);
+    });
+
+    it("flags a reservation the server counts but does not list, not a used-up balance", () => {
+      const slip = buildDeliverySlip(deliveryItem({
+        addonPlans: [
+          plan("juice", "عصير", { selectedTodayQty: 1, remainingQty: 0 }),
+          plan("snack", "سناك", { remainingQty: 0 }),
+        ],
+        kitchen: kitchen([]),
+      }));
+      expect(slip.unnamedAddons).toEqual(["عصير"]);
+    });
+
+    it("asks only for the portions still missing", () => {
+      const item = deliveryItem({
+        addonPlans: [plan("juice", "عصير", { quantityPerDay: 3, selectedTodayQty: 1 })],
+        kitchen: kitchen([group("juice", "عصير", "عصير برتقال")]),
+      });
+      expect(getPendingSlipAddons(item)).toHaveLength(2);
+    });
+
+    it("does not print a catalog key as the label of a one-time extra", () => {
+      const slip = buildDeliverySlip(deliveryItem({ kitchen: kitchen([group(null, "orange_juice", "عصير برتقال")]) }));
+      expect(slip.addons[0].details).toEqual([]);
+    });
+
+    it("prints the juice named in the dialog as an item and leaves the snack flagged", async () => {
+      const printed = printedSlip();
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <OperationsQueueTable
+            items={[deliveryItem({
+              id: "addon-day", subscriptionId: "sub-9", kitchen: kitchen([]),
+              addonPlans: [plan("juice", "عصير"), plan("snack", "سناك")],
+            })]}
+            isPending={false} onAction={vi.fn()} showDeliveryPreparation
+          />
+        </QueryClientProvider>
+      );
+      await userEvent.click(screen.getByRole("button", { name: "طباعة للمندوب" }));
+      const form = within(screen.getByRole("group", { name: "اشتراكات إضافية لم يُحدد صنفها" }));
+      await userEvent.selectOptions(form.getByLabelText("عصير"), "عصير أول");
+      await userEvent.click(screen.getByRole("button", { name: "طباعة" }));
+      expect(printed()).toContain("عصير أول");
+      expect(printed()).toContain("عدد الأصناف: 2");
+      expect(printed()).toMatch(/لم يُحدد صنفها اليومسناكحساسية/);
+    });
   });
 
   describe("another day of the same subscription", () => {

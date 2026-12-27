@@ -69,6 +69,12 @@ export function DeliverySlipDocument({ slip }: { slip: DeliverySlip }) {
         <p className="slip-big">عدد الأصناف: {slip.itemCount}</p>
         <Lines title="الوجبات" lines={slip.meals} />
         <Lines title="الإضافات" lines={slip.addons} />
+        {slip.unnamedAddons.length ? (
+          <>
+            <h2>اشتراكات إضافية لم يُحدد صنفها اليوم</h2>
+            {slip.unnamedAddons.map((label) => <p key={label} className="slip-line">{label}</p>)}
+          </>
+        ) : null}
         {slip.itemsMessage ? <p>{slip.itemsMessage}</p> : null}
       </section>
 

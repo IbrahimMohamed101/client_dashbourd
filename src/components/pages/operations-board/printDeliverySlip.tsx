@@ -1,7 +1,6 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { buildDeliverySlip } from "@/lib/deliverySlip";
-import type { DeliverySlipMealChoices } from "@/lib/deliverySlipMealChoices";
+import { buildDeliverySlip, type DeliverySlipChoices } from "@/lib/deliverySlip";
 import type { UnifiedQueueItem } from "@/types/dashboardOpsTypes";
 import { DeliverySlipDocument } from "./DeliverySlipDocument";
 
@@ -39,7 +38,7 @@ const SLIP_CSS = `
 let cleanupPrevious: (() => void) | null = null;
 
 /** Prints only the courier slip for one delivery, never the dashboard around it. */
-export function printDeliverySlip(item: UnifiedQueueItem, choices?: DeliverySlipMealChoices) {
+export function printDeliverySlip(item: UnifiedQueueItem, choices?: DeliverySlipChoices) {
   cleanupPrevious?.();
 
   const style = document.createElement("style");

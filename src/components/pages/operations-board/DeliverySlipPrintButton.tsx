@@ -10,13 +10,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { buildDeliverySlip, getChefChoiceCards } from "@/lib/deliverySlip";
+import { buildDeliverySlip, getChefChoiceCards, type DeliverySlipChoices } from "@/lib/deliverySlip";
+import {
+  getPendingSlipAddons,
+  type DeliverySlipAddonChoices,
+  type PendingSlipAddon,
+} from "@/lib/deliverySlipAddons";
 import {
   deliverySlipDayQueryOptions,
   findSubscriptionDelivery,
   getDeliverySubscriptionId,
-  recallMealChoices,
-  rememberMealChoices,
+  recallSlipChoices,
+  rememberSlipChoices,
 } from "@/lib/deliverySlipDays";
 import {
   deliverySlipMealMenuQueryOptions,
@@ -162,10 +167,15 @@ function DeliverySlipForm({ item, onClose }: { item: UnifiedQueueItem; onClose: 
   );
 }
 
-/** Mounted per delivery day, so each day keeps its own picked meals. */
+/** Mounted per delivery day, so each day keeps its own picks. */
 function DayMealsForm({ item, onClose }: { item: UnifiedQueueItem; onClose: () => void }) {
-  const [choices, setChoices] = useState(() => recallMealChoices(item));
+  const [choices, setChoices] = useState(() => recallSlipChoices(item));
+  const update = (next: DeliverySlipChoices) => {
+    rememberSlipChoices(item, next);
+    setChoices(next);
+  };
   const cards = getChefChoiceCards(item);
+  const pendingAddons = getPendingSlipAddons(item);
   const slip = buildDeliverySlip(item);
 
   return (
@@ -173,11 +183,8 @@ function DayMealsForm({ item, onClose }: { item: UnifiedQueueItem; onClose: () =
       {cards.length ? (
         <MealChoicesForm
           cards={cards}
-          choices={choices}
-          onChange={(next) => {
-            rememberMealChoices(item, next);
-            setChoices(next);
-          }}
+          choices={choices.meals ?? {}}
+          onChange={(meals) => update({ ...choices, meals })}
         />
       ) : (
         <p className="rounded-lg border p-3 text-sm font-semibold">
@@ -186,6 +193,18 @@ function DayMealsForm({ item, onClose }: { item: UnifiedQueueItem; onClose: () =
             : slip.itemsMessage || "لا توجد وجبات مسجلة لهذا اليوم."}
         </p>
       )}
+      {slip.addons.length ? (
+        <p className="rounded-lg border p-3 text-sm font-semibold">
+          إضافات اليوم: {slip.addons.map(({ name, quantity }) => (quantity > 1 ? `${name} ×${quantity}` : name)).join("، ")}
+        </p>
+      ) : null}
+      {pendingAddons.length ? (
+        <AddonChoicesForm
+          addons={pendingAddons}
+          choices={choices.addons ?? {}}
+          onChange={(addons) => update({ ...choices, addons })}
+        />
+      ) : null}
       <Button
         onClick={() => {
           onClose();
@@ -197,6 +216,35 @@ function DayMealsForm({ item, onClose }: { item: UnifiedQueueItem; onClose: () =
         طباعة
       </Button>
     </>
+  );
+}
+
+function AddonChoicesForm({
+  addons,
+  choices,
+  onChange,
+}: {
+  addons: PendingSlipAddon[];
+  choices: DeliverySlipAddonChoices;
+  onChange: (choices: DeliverySlipAddonChoices) => void;
+}) {
+  return (
+    <fieldset className="rounded-lg border p-3">
+      <legend className="px-1 text-sm font-bold">اشتراكات إضافية لم يُحدد صنفها</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {addons.map(({ key, label, products }) => (
+          <ChoiceSelect
+            key={key}
+            label={label}
+            emptyLabel={products.length ? "لم يُحدد الصنف" : "لا توجد أصناف مسجلة"}
+            value={choices[key] ?? ""}
+            options={products}
+            disabled={!products.length}
+            onChange={(product) => onChange({ ...choices, [key]: product })}
+          />
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
