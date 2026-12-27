@@ -1,5 +1,6 @@
 import { getDeliveryAddressPresentation } from "@/lib/deliveryAddress";
 import { getDeliveryOperationWindow, getDeliveryOperationZone } from "@/lib/deliveryOperations";
+import { getPendingSlipAddons, type DeliverySlipAddonChoices } from "@/lib/deliverySlipAddons";
 import type { DeliverySlipMealChoice, DeliverySlipMealChoices } from "@/lib/deliverySlipMealChoices";
 import { getOperationsDisplayReference } from "@/lib/operationsBoard";
 import {
@@ -13,6 +14,12 @@ export interface DeliverySlipLine {
   name: string;
   quantity: number;
   details: string[];
+}
+
+/** What the operator named for one printed slip. */
+export interface DeliverySlipChoices {
+  meals?: DeliverySlipMealChoices;
+  addons?: DeliverySlipAddonChoices;
 }
 
 export interface DeliverySlip {
@@ -31,6 +38,8 @@ export interface DeliverySlip {
   locationUrl: string | null;
   meals: DeliverySlipLine[];
   addons: DeliverySlipLine[];
+  /** Add-on subscriptions with no product for the day; not counted as items. */
+  unnamedAddons: string[];
   itemCount: number;
   /** Shown in place of the items when they cannot be listed reliably. */
   itemsMessage: string | null;
@@ -39,6 +48,7 @@ export interface DeliverySlip {
   payment: string;
 }
 
+const CATALOG_KEY = /^[a-z0-9]+([_:-][a-z0-9]+)*$/;
 const COORDINATES_URL = /[?&]query=-?\d+(\.\d+)?,-?\d+(\.\d+)?$/;
 
 /** Three identical chef-choice cards read better on paper as one line ×3. */
@@ -72,7 +82,7 @@ function chosenMealName(title: string, choice: DeliverySlipMealChoice | undefine
 
 export function buildDeliverySlip(
   item: UnifiedQueueItem,
-  choices: DeliverySlipMealChoices = {}
+  choices: DeliverySlipChoices = {}
 ): DeliverySlip {
   const kitchen = buildKitchenV2Presentation(item);
   const oneTime = isOneTimeOrder(item);
@@ -81,14 +91,15 @@ export function buildDeliverySlip(
   const zone = getDeliveryOperationZone(item);
 
   let meals: DeliverySlipLine[] = kitchen.cards.map((card) => ({
-    name: card.type === "chef_choice" ? chosenMealName(card.title, choices[card.key]) : card.title,
+    name: card.type === "chef_choice" ? chosenMealName(card.title, choices.meals?.[card.key]) : card.title,
     quantity: card.quantity,
     details: [
       ...selectedMealDetails(card).filter((detail) => !detail.endsWith(`: ${card.title}`)),
       ...(card.notes ? [`ملاحظة: ${card.notes}`] : []),
     ],
   }));
-  if (!meals.length && order) {
+  // Drinks and desserts of an order arrive as add-ons; do not list them twice.
+  if (!meals.length && !kitchen.addonGroups.length && order) {
     meals = order.items.map((entry) => ({
       name: entry.name,
       quantity: entry.quantity,
@@ -105,15 +116,30 @@ export function buildDeliverySlip(
   }
   meals = mergeLines(meals);
 
-  const addons = mergeLines(
-    kitchen.addonGroups.flatMap((group) =>
+  const pendingAddons = getPendingSlipAddons(item).map(({ key, label }) => ({
+    label,
+    product: choices.addons?.[key] ?? "",
+  }));
+  const addons = mergeLines([
+    ...kitchen.addonGroups.flatMap((group) =>
       group.items.map((addon) => ({
         name: addon.name,
         quantity: addon.quantity,
-        details: [`${group.label}${addon.grams ? ` — ${addon.grams} جم` : ""}`],
+        // Extras outside a subscription carry a catalog key as their label.
+        details: [
+          [CATALOG_KEY.test(group.label) ? "" : group.label, addon.grams ? `${addon.grams} جم` : ""]
+            .filter(Boolean)
+            .join(" — "),
+        ].filter(Boolean),
       }))
-    )
-  );
+    ),
+    ...pendingAddons
+      .filter(({ product }) => product)
+      .map(({ label, product }) => ({ name: product, quantity: 1, details: [label] })),
+  ]);
+  const unnamedAddons = [
+    ...new Set(pendingAddons.filter(({ product }) => !product).map(({ label }) => label)),
+  ];
   const itemCount = [...meals, ...addons].reduce((sum, line) => sum + line.quantity, 0);
 
   const addressDetails = address.details
@@ -140,6 +166,7 @@ export function buildDeliverySlip(
     locationUrl: address.mapUrl && COORDINATES_URL.test(address.mapUrl) ? address.mapUrl : null,
     meals,
     addons,
+    unnamedAddons,
     itemCount,
     itemsMessage: itemCount
       ? null
