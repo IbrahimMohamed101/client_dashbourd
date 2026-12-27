@@ -40,6 +40,7 @@ type PaymentRow = {
   paymentStatus?: string;
   sourceChannel?: string;
   paidAt?: string;
+  paidAtInferred?: boolean;
   reference?: string;
   reviewReasons?: string[];
 };
@@ -134,6 +135,14 @@ const moneySar = (halala: number) =>
   new Intl.NumberFormat("ar-SA", { style: "currency", currency: "SAR", minimumFractionDigits: 2 }).format(halala / 100);
 const plainSar = (halala: number) =>
   new Intl.NumberFormat("ar-SA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(halala / 100);
+const paidTime = (iso?: string) => {
+  const at = iso ? new Date(iso) : null;
+  return at && !Number.isNaN(at.getTime())
+    ? new Intl.DateTimeFormat("ar-EG", { timeZone: "Asia/Riyadh", hour: "numeric", minute: "2-digit" }).format(at)
+    : "الوقت غير مسجل";
+};
+const methodName = (method: string) =>
+  method === "moyasar" ? "ميسر" : method === "cash" ? "كاش" : method === "card" ? "شبكة" : "غير محدد";
 const inputSar = (halala: number) => (halala / 100).toFixed(2);
 const toHalala = (value: string) => Math.round(Number(value) * 100);
 const reasonMessages: Record<string, string> = {
@@ -651,6 +660,19 @@ function DailyClosingPage() {
                       <Value label="تحصيل اشتراكات كاش" value={hasServerTotals ? moneySar(subscriptionCash) : "—"} />
                       <Value label="تحصيل اشتراكات شبكة" value={hasServerTotals ? moneySar(subscriptionNetwork) : "—"} />
                     </div>
+                    {(automatic?.rows ?? []).length > 0 && <div className="rounded-xl border">
+                      <h3 className="border-b px-4 py-3 text-sm font-semibold">اشتراكات اليوم بالساعة <span className="font-normal text-muted-foreground">(بتوقيت السعودية)</span></h3>
+                      <ul aria-label="اشتراكات اليوم بالساعة" className="max-h-96 divide-y overflow-auto">
+                        {automatic?.rows.map(row => <li key={row.paymentId} className="flex items-center gap-3 px-4 py-3 text-sm">
+                          <time dateTime={row.paidAt} className="w-16 shrink-0 font-bold tabular-nums">{paidTime(row.paidAt)}</time>
+                          <div className="min-w-0 flex-1">
+                            <p className="break-words font-medium">{row.customerName || "عميل غير معروف"}</p>
+                            <p className="text-xs text-muted-foreground">{row.paymentTypeLabelAr || "دفعة اشتراك"} • {methodName(row.method)}{row.paidAtInferred ? " • وقت تسجيل العملية" : ""}</p>
+                          </div>
+                          <strong className="shrink-0 tabular-nums"><bdi>{moneySar(row.amountHalala)}</bdi></strong>
+                        </li>)}
+                      </ul>
+                    </div>}
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
                       <div>
                         <p className="font-medium">مراجعة عمليات الاشتراكات</p>
@@ -692,7 +714,7 @@ function DailyClosingPage() {
                           </div>
                           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                             <span>{row.customerName || "عميل غير معروف"}</span>
-                            <span>{row.method === "moyasar" ? "ميسر" : row.method === "cash" ? "كاش" : row.method === "card" ? "شبكة" : "غير محدد"}</span>
+                            <span>{methodName(row.method)}</span>
                             <span>{row.sourceChannel === "app" ? "من التطبيق" : row.sourceChannel === "dashboard" ? "من الداشبورد" : "مصدر غير محدد"}</span>
                             <span>حالة الاشتراك: {row.subscriptionStatus || "غير متاحة"}</span>
                           </div>

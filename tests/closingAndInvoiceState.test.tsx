@@ -297,7 +297,11 @@ it("lets an admin switch the day to cashier invoices and then lists every channe
     channels: { restaurantHalala: 0, hungerstationHalala: 0, keetaHalala: 0, other: [] },
     collections: { cashHalala: 0, cardHalala: 0 },
     confirmedSubscriptionCount: null, discrepancyReason: "", notes: "", history: [],
-    automatic: { count: 0, amountHalala: 0, cashHalala: 0, cardHalala: 0, moyasarHalala: 0, unknownHalala: 0, rows: [] },
+    automatic: { count: 1, amountHalala: 50000, cashHalala: 50000, cardHalala: 0, moyasarHalala: 0, unknownHalala: 0, rows: [
+      { paymentId: "p1", subscriptionId: "s1", customerName: "عميل تجريبي", amountHalala: 50000, method: "cash",
+        paymentTypeLabelAr: "تفعيل اشتراك", paidAt: "2026-11-08T11:07:30.000Z" },
+      { paymentId: "p2", subscriptionId: null, amountHalala: 100, method: "card" },
+    ] },
     summary: {},
     expectedTotals: {
       businessDate: "2026-11-08",
@@ -320,6 +324,11 @@ it("lets an admin switch the day to cashier invoices and then lists every channe
   await Route.options.component?.preload?.();
   const Page = Route.options.component! as React.ComponentType;
   await act(async () => { mount(<Suspense fallback={<div>Loading closing</div>}><Page /></Suspense>); });
+  // 11:07 UTC is 2:07 PM in Riyadh, whatever the device's own time zone is.
+  const times = within(await screen.findByRole("list", { name: "اشتراكات اليوم بالساعة" })).getAllByRole("listitem");
+  expect(times[0]).toHaveTextContent("عميل تجريبي");
+  expect(times[0]).toHaveTextContent(/٢:٠٧\s*م/);
+  expect(times[1]).toHaveTextContent("الوقت غير مسجل");
   const button = await screen.findByRole("button", { name: "تفعيل التقفيل التلقائي" });
   expect(screen.getByLabelText("مبيعات هنجرستيشن — يدوي")).toBeInTheDocument();
   fireEvent.click(button);
