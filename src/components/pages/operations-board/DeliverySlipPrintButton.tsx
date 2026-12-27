@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Printer } from "lucide-react";
+import { addDays, format, parseISO } from "date-fns";
+import { ChevronLeft, ChevronRight, Loader2, Printer } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,7 +10,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { getChefChoiceCards } from "@/lib/deliverySlip";
+import { buildDeliverySlip, getChefChoiceCards } from "@/lib/deliverySlip";
+import {
+  deliverySlipDayQueryOptions,
+  findSubscriptionDelivery,
+  getDeliverySubscriptionId,
+  recallMealChoices,
+  rememberMealChoices,
+} from "@/lib/deliverySlipDays";
 import {
   deliverySlipMealMenuQueryOptions,
   type DeliverySlipMealChoice,
@@ -19,6 +27,8 @@ import type { UnifiedQueueItem } from "@/types/dashboardOpsTypes";
 import { printDeliverySlip } from "./printDeliverySlip";
 
 const EMPTY_CHOICE: DeliverySlipMealChoice = { protein: "", carbs: [] };
+
+const shiftDay = (date: string, days: number) => format(addDays(parseISO(date), days), "yyyy-MM-dd");
 
 function ChoiceSelect({
   label,
@@ -45,7 +55,7 @@ function ChoiceSelect({
         className="h-10 w-full min-w-0 rounded-lg border bg-background px-2 text-sm font-semibold text-foreground disabled:opacity-60"
       >
         <option value="">{emptyLabel}</option>
-        {options.map((option) => (
+        {(value && !options.includes(value) ? [value, ...options] : options).map((option) => (
           <option key={option} value={option}>{option}</option>
         ))}
       </select>
@@ -53,38 +63,139 @@ function ChoiceSelect({
   );
 }
 
+function Notice({ children, onRetry }: { children: React.ReactNode; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm font-semibold">
+      {children}
+      {onRetry ? <Button size="sm" variant="outline" onClick={onRetry}>إعادة المحاولة</Button> : null}
+    </div>
+  );
+}
+
 export function DeliverySlipPrintButton({ item }: { item: UnifiedQueueItem }) {
   const [open, setOpen] = useState(false);
-  // Kept while the board is open, so a reprint does not start from scratch.
-  const [choices, setChoices] = useState<DeliverySlipMealChoices>({});
-  const chefCards = getChefChoiceCards(item);
+  const hasOptions = Boolean(getDeliverySubscriptionId(item)) || getChefChoiceCards(item).length > 0;
 
   return (
     <>
       <Button
         size="sm"
         variant="outline"
-        onClick={() => (chefCards.length ? setOpen(true) : printDeliverySlip(item))}
+        onClick={() => (hasOptions ? setOpen(true) : printDeliverySlip(item))}
         className="min-h-10"
       >
         <Printer className="ml-1.5 h-3.5 w-3.5" />
         طباعة للمندوب
       </Button>
-      {chefCards.length ? (
+      {hasOptions ? (
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogContent dir="rtl" className="text-right sm:max-w-xl">
-            <MealChoicesForm
-              cards={chefCards}
-              choices={choices}
-              onChange={setChoices}
-              onPrint={() => {
-                setOpen(false);
-                printDeliverySlip(item, choices);
-              }}
-            />
+          <DialogContent dir="rtl" className="max-h-[90dvh] overflow-y-auto text-right sm:max-w-xl">
+            <DeliverySlipForm item={item} onClose={() => setOpen(false)} />
           </DialogContent>
         </Dialog>
       ) : null}
+    </>
+  );
+}
+
+function DeliverySlipForm({ item, onClose }: { item: UnifiedQueueItem; onClose: () => void }) {
+  const cardDate = item.context.date || "";
+  const subscriptionId = getDeliverySubscriptionId(item);
+  const [date, setDate] = useState(cardDate);
+  const isCardDay = date === cardDate;
+  const otherDay = useQuery({
+    ...deliverySlipDayQueryOptions(date),
+    enabled: !isCardDay && Boolean(subscriptionId),
+  });
+  const day = isCardDay
+    ? item
+    : otherDay.data && subscriptionId
+      ? findSubscriptionDelivery(otherDay.data, subscriptionId)
+      : null;
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>ورقة التوصيل</DialogTitle>
+        <DialogDescription className="text-right">
+          {item.customer?.name ? `${item.customer.name} — ` : ""}
+          للطباعة فقط، ولا يغيّر الطلب. أي وجبة تتركها تُطبع «اختيار الشيف».
+        </DialogDescription>
+      </DialogHeader>
+
+      {subscriptionId && cardDate ? (
+        <div className="grid gap-1">
+          <label htmlFor="delivery-slip-day" className="text-xs font-bold text-muted-foreground">
+            يوم التوصيل
+          </label>
+          <div className="flex items-center gap-2">
+            <Button size="icon" variant="outline" aria-label="اليوم السابق" className="size-10 shrink-0" onClick={() => setDate(shiftDay(date, -1))}>
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+            <input
+              id="delivery-slip-day"
+              type="date"
+              value={date}
+              onChange={(event) => event.target.value && setDate(event.target.value)}
+              className="h-10 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm font-semibold"
+            />
+            <Button size="icon" variant="outline" aria-label="اليوم التالي" className="size-10 shrink-0" onClick={() => setDate(shiftDay(date, 1))}>
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {day ? (
+        <DayMealsForm key={day.id} item={day} onClose={onClose} />
+      ) : otherDay.isError ? (
+        <Notice onRetry={() => void otherDay.refetch()}>تعذر تحميل توصيل هذا اليوم.</Notice>
+      ) : otherDay.isPending ? (
+        <p role="status" className="flex items-center gap-2 p-3 text-sm font-semibold text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          جار تحميل اليوم...
+        </p>
+      ) : (
+        <Notice>لا يوجد توصيل مسجل لهذا العميل في هذا اليوم. اختر يومًا آخر.</Notice>
+      )}
+    </>
+  );
+}
+
+/** Mounted per delivery day, so each day keeps its own picked meals. */
+function DayMealsForm({ item, onClose }: { item: UnifiedQueueItem; onClose: () => void }) {
+  const [choices, setChoices] = useState(() => recallMealChoices(item));
+  const cards = getChefChoiceCards(item);
+  const slip = buildDeliverySlip(item);
+
+  return (
+    <>
+      {cards.length ? (
+        <MealChoicesForm
+          cards={cards}
+          choices={choices}
+          onChange={(next) => {
+            rememberMealChoices(item, next);
+            setChoices(next);
+          }}
+        />
+      ) : (
+        <p className="rounded-lg border p-3 text-sm font-semibold">
+          {slip.meals.length
+            ? `وجبات هذا اليوم محددة: ${slip.meals.map(({ name, quantity }) => (quantity > 1 ? `${name} ×${quantity}` : name)).join("، ")}`
+            : slip.itemsMessage || "لا توجد وجبات مسجلة لهذا اليوم."}
+        </p>
+      )}
+      <Button
+        onClick={() => {
+          onClose();
+          printDeliverySlip(item, choices);
+        }}
+        className="min-h-11 w-full font-bold"
+      >
+        <Printer className="ml-1.5 h-4 w-4" />
+        طباعة
+      </Button>
     </>
   );
 }
@@ -93,12 +204,10 @@ function MealChoicesForm({
   cards,
   choices,
   onChange,
-  onPrint,
 }: {
   cards: ReturnType<typeof getChefChoiceCards>;
   choices: DeliverySlipMealChoices;
   onChange: (choices: DeliverySlipMealChoices) => void;
-  onPrint: () => void;
 }) {
   const menu = useQuery(deliverySlipMealMenuQueryOptions);
   const proteins = menu.data?.proteins ?? [];
@@ -107,18 +216,10 @@ function MealChoicesForm({
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>وجبات الورقة</DialogTitle>
-        <DialogDescription className="text-right">
-          اختياري وللطباعة فقط، ولا يغيّر الطلب. أي وجبة تتركها تُطبع «اختيار الشيف».
-        </DialogDescription>
-      </DialogHeader>
-
       {unavailable ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm font-semibold">
+        <Notice onRetry={() => void menu.refetch()}>
           تعذر تحميل قائمة الوجبات. يمكنك الطباعة باختيار الشيف.
-          <Button size="sm" variant="outline" onClick={() => void menu.refetch()}>إعادة المحاولة</Button>
-        </div>
+        </Notice>
       ) : null}
 
       <div className="grid gap-3">
@@ -162,11 +263,6 @@ function MealChoicesForm({
           );
         })}
       </div>
-
-      <Button onClick={onPrint} className="min-h-11 w-full font-bold">
-        <Printer className="ml-1.5 h-4 w-4" />
-        طباعة
-      </Button>
     </>
   );
 }

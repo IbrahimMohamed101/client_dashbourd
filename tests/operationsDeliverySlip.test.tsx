@@ -9,6 +9,7 @@ import { OperationsQueueTable } from "../src/components/pages/operations-board/O
 import { getAllDeliveryOperationItems, getDeliveryCardAddress } from "../src/lib/deliveryOperations";
 import { buildDeliverySlip } from "../src/lib/deliverySlip";
 import { readDeliverySlipMealMenu } from "../src/lib/deliverySlipMealChoices";
+import api from "../src/lib/apis";
 import { normalizeOperationsQueueItem } from "../src/lib/operationsBoard";
 
 const chefCard = (id: string, grams = 150) => ({
@@ -229,5 +230,93 @@ describe("courier delivery slip", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "طباعة للمندوب" }));
     expect(window.print).toHaveBeenCalledTimes(1);
+  });
+
+  describe("another day of the same subscription", () => {
+    const dayRow = (id: string, date: string, extra: Record<string, unknown> = {}) =>
+      rawDelivery({
+        id, entityId: id, subscriptionId: "sub-1",
+        fulfillment: { type: "home_delivery", delivery: { date, window: "10:00-12:00", address: { line1: `عنوان ${date}` } } },
+        ...extra,
+      });
+    const boardFor = (raw: Record<string, unknown>) => (
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retryDelay: 1 } } })}>
+        <OperationsQueueTable
+          items={getAllDeliveryOperationItems([normalizeOperationsQueueItem(raw)])}
+          isPending={false} onAction={vi.fn()} showDeliveryPreparation
+        />
+      </QueryClientProvider>
+    );
+    const openSlip = () => userEvent.click(screen.getByRole("button", { name: "طباعة للمندوب" }));
+    const pick = async (protein: string) => {
+      const meal = within(await screen.findByRole("group", { name: "الوجبة 1" }));
+      await meal.findByRole("option", { name: protein });
+      await userEvent.selectOptions(meal.getByLabelText("البروتين"), protein);
+    };
+
+    it("prints a future and a past day with that day's own data and meals", async () => {
+      const get = vi.spyOn(api, "get").mockImplementation(async (_url, config) => {
+        const date = config?.params.date;
+        return { data: { status: true, data: [
+          dayRow(`other-${date}`, date, { subscriptionId: "sub-2", customer: { name: "عميل آخر" } }),
+          dayRow(`d-${date}`, date),
+        ] } };
+      });
+      const post = vi.spyOn(api, "request");
+      const printed = printedSlip();
+      render(boardFor(dayRow("d-2026-12-27", "2026-12-27")));
+
+      await openSlip();
+      await pick("كفتة");
+      await userEvent.click(screen.getByRole("button", { name: "اليوم التالي" }));
+      await screen.findByRole("group", { name: "الوجبة 1" });
+      expect(screen.getAllByLabelText<HTMLSelectElement>("البروتين")[0].value).toBe("");
+      await pick("سالمون");
+      await userEvent.click(screen.getByRole("button", { name: "طباعة" }));
+      expect(get).toHaveBeenCalledWith("/api/dashboard/ops/list", { params: { date: "2026-12-28" } });
+      expect(printed()).toContain("2026-12-28");
+      expect(printed()).toContain("عنوان 2026-12-28");
+      expect(printed()).toContain("سالمون");
+      expect(printed()).not.toContain("كفتة");
+      expect(printed()).not.toContain("عميل آخر");
+
+      // Reopening starts on the card's own day, with the meals picked for it.
+      await openSlip();
+      expect(screen.getAllByLabelText<HTMLSelectElement>("البروتين")[0].value).toBe("كفتة");
+      await userEvent.click(screen.getByRole("button", { name: "اليوم السابق" }));
+      await screen.findByRole("group", { name: "الوجبة 1" });
+      await userEvent.click(screen.getByRole("button", { name: "طباعة" }));
+      expect(printed()).toContain("2026-12-26");
+      expect(post).not.toHaveBeenCalled();
+    });
+
+    it("keeps the picked meals after the board moves to that day", async () => {
+      vi.spyOn(api, "get").mockResolvedValue({ data: { status: true, data: [dayRow("keep-2", "2026-12-30")] } });
+      const printed = printedSlip();
+      const first = render(boardFor(dayRow("keep-1", "2026-12-29")));
+      await openSlip();
+      await userEvent.click(screen.getByRole("button", { name: "اليوم التالي" }));
+      await pick("ستيك");
+      first.unmount();
+
+      render(boardFor(dayRow("keep-2", "2026-12-30")));
+      await openSlip();
+      await userEvent.click(screen.getByRole("button", { name: "طباعة" }));
+      expect(printed()).toContain("ستيك");
+    });
+
+    it("does not print a day the customer has no delivery on, or that failed to load", async () => {
+      const get = vi.spyOn(api, "get").mockResolvedValue({ data: { status: true, data: [] } });
+      render(boardFor(dayRow("d1", "2026-12-27")));
+      await openSlip();
+      await userEvent.click(screen.getByRole("button", { name: "اليوم التالي" }));
+      expect(await screen.findByText(/لا يوجد توصيل مسجل/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "طباعة" })).toBeNull();
+
+      get.mockRejectedValue(new Error("offline"));
+      await userEvent.click(screen.getByRole("button", { name: "اليوم التالي" }));
+      expect(await screen.findByText(/تعذر تحميل توصيل هذا اليوم/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "طباعة" })).toBeNull();
+    });
   });
 });
