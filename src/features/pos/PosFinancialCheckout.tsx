@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { posCatalogKey } from "./catalogApi";
-import { Banknote, Check, ChevronDown, CreditCard, Loader2 } from "lucide-react";
+import { Banknote, Check, ChevronDown, CreditCard, Loader2, Split } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -34,8 +34,11 @@ export function PosFinancialCheckout({
     // No default tender: the cashier must pick cash or network explicitly, and
   // cash has no pre-filled amount. A default is how a network sale ends up
   // recorded as cash.
-  const [method, setMethod] = useState<"cash" | "network" | null>(null);
+  const [method, setMethod] = useState<"cash" | "network" | "split" | null>(null);
   const [receivedText, setReceivedText] = useState("");
+  const [networkPartText, setNetworkPartText] = useState("");
+  const [cashPartText, setCashPartText] = useState("");
+  const [splitReceivedText, setSplitReceivedText] = useState("");
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
   const [menuConflict, setMenuConflict] = useState(false);
@@ -47,8 +50,25 @@ export function PosFinancialCheckout({
   const isTaxInvoice = documentType === "SIMPLIFIED_TAX_INVOICE";
   const received = parseHalalas(receivedText);
   const allowedCash = received !== null && received >= quote.totals.grossHalalas;
+  const networkPart = parseHalalas(networkPartText);
+  const cashPart = parseHalalas(cashPartText);
+  const splitComplete = networkPart !== null && cashPart !== null && networkPart > 0 && cashPart > 0
+    && networkPart + cashPart === quote.totals.grossHalalas;
+  // Left empty, the customer handed over exactly the cash part.
+  const splitReceived = splitReceivedText.trim() === "" ? cashPart : parseHalalas(splitReceivedText);
+  const allowedSplit = splitComplete && splitReceived !== null && splitReceived >= cashPart;
   const allowed = !busy && (!restaurant || method === "network"
-    || (method === "cash" && allowedCash));
+    || (method === "cash" && allowedCash) || (method === "split" && allowedSplit));
+
+  /** Typing either part fills in the other one with what remains. */
+  function changePart(part: "network" | "cash", text: string) {
+    const value = parseHalalas(text);
+    const rest = value !== null && value > 0 && value < quote.totals.grossHalalas
+      ? ((quote.totals.grossHalalas - value) / 100).toFixed(2) : "";
+    setNetworkPartText(part === "network" ? text : rest);
+    setCashPartText(part === "cash" ? text : rest);
+    setSplitReceivedText("");
+  }
   const storageKey = operatorId && /^[a-zA-Z0-9_-]{1,128}$/.test(operatorId)
     ? "basicdiet:pos:pending-sale:v1:" + operatorId : null;
 
@@ -129,6 +149,8 @@ export function PosFinancialCheckout({
       ...request,
       tender: method === "cash"
         ? { method: "cash", receivedHalalas: received! }
+        : method === "split"
+          ? { method: "split", networkHalalas: networkPart!, receivedHalalas: splitReceived! }
         : { method: "network" },
     } : {
       ...request, externalOrderNumber: externalOrderNumber.trim(),
@@ -206,6 +228,9 @@ export function PosFinancialCheckout({
     : !restaurant ? `سجّل الطلب على ${channelName}`
       : method === null ? "اختار كاش أو شبكة أولًا"
       : method === "cash" ? `تأكيد استلام الكاش · ${formatPreviewAmount(due)}`
+        : method === "split" ? (splitComplete
+          ? `تأكيد كاش + شبكة · ${formatPreviewAmount(due)}`
+          : "اكتب مبلغ الشبكة أو الكاش")
         : `تأكيد الدفع بالشبكة · ${formatPreviewAmount(due)}`;
 
   return (
@@ -235,9 +260,9 @@ export function PosFinancialCheckout({
               <legend className="mb-2 font-semibold">طريقة الدفع <span className="font-normal text-muted-foreground">— لازم تختار</span></legend>
               <span className="sr-only">{isTaxInvoice ? "وسيلة الدفع" : "وسيلة الدفع (تسجيل Staging فقط)"}</span>
               <div className="grid grid-cols-2 gap-2">
-                {([["cash", "كاش", Banknote], ["network", "شبكة", CreditCard]] as const).map(([id, label, Icon]) => (
+                {([["cash", "كاش", Banknote], ["network", "شبكة", CreditCard], ["split", "كاش + شبكة", Split]] as const).map(([id, label, Icon]) => (
                   <Button key={id} type="button" variant={method === id ? "secondary" : "outline"}
-                    className={"h-14 gap-2 border-2 text-base " + (method === id
+                    className={"h-14 gap-2 border-2 text-base " + (id === "split" ? "col-span-2 " : "") + (method === id
                       ? "border-primary bg-primary/10 font-bold text-foreground" : "border-border")}
                     aria-pressed={method === id} aria-label={label} disabled={busy || locked}
                     onClick={() => { setMethod(id); if (id === "network") window.setTimeout(() => confirmRef.current?.focus(), 0); }}>
@@ -276,6 +301,53 @@ export function PosFinancialCheckout({
                       <span className="font-bold">الباقي للعميل</span>
                       <span className="text-2xl font-extrabold tabular-nums">{formatPreviewAmount(change!)}</span>
                     </div>
+                  )}
+                </div>
+              )}
+              {method === "split" && (
+                <div className="grid gap-3 rounded-xl border p-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    {([["network", "شبكة (ريال)", "المبلغ المدفوع بالشبكة", networkPartText],
+                      ["cash", "كاش (ريال)", "المبلغ المدفوع كاش", cashPartText]] as const).map(([part, label, name, value]) => (
+                      <label key={part} className="grid gap-1 font-medium">{label}
+                        <Input type="text" inputMode="decimal" aria-label={name} dir="ltr"
+                          autoFocus={part === "network"} onFocus={event => event.currentTarget.select()}
+                          className="h-14 text-center text-2xl font-bold tabular-nums" value={value}
+                          disabled={busy || locked} onChange={e => changePart(part, e.target.value)} />
+                      </label>
+                    ))}
+                  </div>
+                  {!splitComplete ? (
+                    networkPartText.trim() === "" && cashPartText.trim() === "" ? (
+                      <span className="text-muted-foreground">اكتب مبلغ واحد بس، والباقي بيتحسب لوحده.</span>
+                    ) : (
+                      <span role="alert" className="text-destructive">
+                        اكتب مبلغ أكبر من صفر وأقل من {formatPreviewAmount(due)}.
+                      </span>
+                    )
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 items-end gap-2">
+                        <label className="grid gap-1 font-medium">الكاش المستلم
+                          <Input type="text" inputMode="decimal" aria-label="الكاش المستلم في الدفع المقسوم" dir="ltr"
+                            className="h-14 text-center text-2xl font-bold tabular-nums" value={splitReceivedText}
+                            placeholder={(cashPart / 100).toFixed(2)}
+                            disabled={busy || locked} onChange={e => setSplitReceivedText(e.target.value)} />
+                        </label>
+                        <div className={"grid h-14 content-center rounded-lg px-3 " + (allowedSplit && splitReceived > cashPart
+                          ? "bg-amber-100 text-amber-950 dark:bg-amber-900/40 dark:text-amber-50" : "bg-muted")}>
+                          <span className="text-xs font-bold">الباقي للعميل</span>
+                          <span className="text-xl leading-tight font-extrabold tabular-nums">
+                            {allowedSplit ? formatPreviewAmount(splitReceived - cashPart) : "—"}
+                          </span>
+                        </div>
+                      </div>
+                      {allowedSplit ? (
+                        <span className="text-xs text-muted-foreground">سيب «الكاش المستلم» فاضي لو العميل دفع المبلغ بالضبط.</span>
+                      ) : (
+                        <span role="alert" className="text-destructive">الكاش المستلم أقل من الجزء المطلوب كاش.</span>
+                      )}
+                    </>
                   )}
                 </div>
               )}

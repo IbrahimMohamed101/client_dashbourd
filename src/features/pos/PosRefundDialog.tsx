@@ -25,7 +25,7 @@ export function PosRefundDialog({ invoice, operatorId, onClose, onRecorded }: {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  const [method, setMethod] = useState<"cash" | "network" | "external">(() => refundDefaultMethod(invoice.tender.method));
+  const [method, setMethod] = useState<"cash" | "network" | "external" | null>(() => refundDefaultMethod(invoice.tender.method));
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -66,7 +66,7 @@ export function PosRefundDialog({ invoice, operatorId, onClose, onRecorded }: {
     .map(line => ({ lineId: line.id, quantity: quantities[line.id] ?? 0 }))
     .filter(line => line.quantity > 0);
   const refundGrossHalalas = estimateRefundGrossHalalas(invoice, prior, lines);
-  const valid = !loading && !loadFailed && reason.trim().length >= 3 && lines.length > 0
+  const valid = !loading && !loadFailed && method !== null && reason.trim().length >= 3 && lines.length > 0
     && lines.every(line => line.quantity <= remaining(line.lineId,
       invoice.lines.find(item => item.id === line.lineId)!.quantity));
   type Pending = { signature: string; key: string };
@@ -131,7 +131,7 @@ export function PosRefundDialog({ invoice, operatorId, onClose, onRecorded }: {
     if (state === "cleared") onClose();
   }
   async function submit() {
-    if (!valid || busy || inFlight.current) return;
+    if (!valid || method === null || busy || inFlight.current) return;
     const body: PosRefundRequest = {
       invoiceId: invoice._id, reason: reason.trim(), method, lines,
     };
@@ -244,6 +244,11 @@ export function PosRefundDialog({ invoice, operatorId, onClose, onRecorded }: {
                   </Button>
                 ))}
             </div>
+            {invoice.tender.method === "split" && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                الفاتورة مدفوعة شبكة {formatPreviewAmount(invoice.tender.networkHalalas ?? 0)} وكاش {formatPreviewAmount(invoice.tender.cashHalalas ?? 0)} — اختار الطريقة اللي هترد بيها فعلًا.
+              </p>
+            )}
           </fieldset>
           <p className="text-xs text-muted-foreground">
             الضريبة والمبلغ المرتجع يحسبهما السيرفر من سطور الفاتورة الأصلية والكمية المتبقية.

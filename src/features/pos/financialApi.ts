@@ -59,7 +59,9 @@ export type PosSaleIntent = PosFinanceQuoteRequest & {
   serviceMode?: "restaurant" | "dine-in" | "takeaway" | "delivery";
   externalOrderNumber?: string;
   appPaymentStatus?: "paid" | "cash";
-  tender?: { method: "cash"; receivedHalalas: number } | { method: "network" };
+  tender?: { method: "cash"; receivedHalalas: number } | { method: "network" }
+    /** Part network, the rest cash. The server derives the cash part. */
+    | { method: "split"; networkHalalas: number; receivedHalalas: number };
 };
 export type PosActor = { id: string; name: string | null; email: string; role: string };
 export type PosSeller = {
@@ -83,7 +85,10 @@ export type PosInvoice = {
   lines: PosFinanceLine[];
   totals: PosFinanceTotals;
   tender: {
-    method: "cash" | "network" | "app_receivable";
+    method: "cash" | "network" | "split" | "app_receivable";
+    /** Split payments only: the two parts add up to the invoice total. */
+    cashHalalas?: number;
+    networkHalalas?: number;
     receivedHalalas?: number | null;
     changeHalalas?: number | null;
     reportedStatus?: "paid" | "cash";

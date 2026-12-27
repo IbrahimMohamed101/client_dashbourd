@@ -18,6 +18,15 @@ const invoice = {
   }, tender: { method: "network" },
 } satisfies PosInvoice;
 
+describe("POS split payment receipt", () => {
+  it("prints both amounts and shows the change on the cash part", () => {
+    render(<PosInvoiceReceipt justIssued onClose={() => undefined} invoice={{ ...invoice,
+      tender: { method: "split", networkHalalas: 300, cashHalalas: 200, receivedHalalas: 250, changeHalalas: 50 } }} />);
+    expect(screen.getByText(/طريقة الدفع/)).toHaveTextContent(/شبكة .*3\.00.* \+ كاش .*2\.00/);
+    expect(screen.getByText("الباقي للعميل").parentElement).toHaveTextContent("0.50");
+  });
+});
+
 describe("POS historical receipt service mode compatibility", () => {
   for (const [serviceMode, label] of [
     ["dine-in", "محلي"], ["takeaway", "سفري"], ["delivery", "توصيل"],
