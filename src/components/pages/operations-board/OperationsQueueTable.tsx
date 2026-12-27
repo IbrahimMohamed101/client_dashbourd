@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import type { PendingOperationsActions } from "@/hooks/useOperationsBoard";
+import { getDeliveryCardAddress, getDeliveryOperationWindow } from "@/lib/deliveryOperations";
 import { getOperationsDisplayReference } from "@/lib/operationsBoard";
 import { buildKitchenV2Presentation } from "@/lib/operationsKitchenV2Presentation";
 import { buildOperationsOrderPresentation } from "@/lib/operationsOrderPresentation";
@@ -146,10 +147,9 @@ function getPickupInfo(item: UnifiedQueueItem) {
 }
 
 function getDeliveryInfo(item: UnifiedQueueItem) {
-  const delivery = item.fulfillment?.delivery;
   return {
-    address: delivery?.addressSummary || "-",
-    window: delivery?.window || delivery?.deliveryWindow || item.fulfillment?.deliverySlot || "-",
+    address: getDeliveryCardAddress(item),
+    window: getDeliveryOperationWindow(item) || item.fulfillment?.deliverySlot || "-",
   };
 }
 
@@ -311,11 +311,11 @@ function ActionButtons({
 }
 
 function FulfillmentSummary({ item }: { item: UnifiedQueueItem }) {
-  if (item.mode === "delivery" && item.source === "subscription") {
+  if (item.mode === "delivery") {
     const delivery = getDeliveryInfo(item);
     return (
       <div className="grid gap-2 sm:grid-cols-2">
-        <InfoPill icon={<Truck className="h-3.5 w-3.5" />} label={delivery.address} />
+        <InfoPill icon={<Truck className="h-3.5 w-3.5" />} label={delivery.address} wrap />
         <InfoPill icon={<Clock className="h-3.5 w-3.5" />} label={delivery.window} />
       </div>
     );
@@ -336,11 +336,11 @@ function FulfillmentSummary({ item }: { item: UnifiedQueueItem }) {
   );
 }
 
-function InfoPill({ icon, label }: { icon: ReactNode; label: string }) {
+function InfoPill({ icon, label, wrap = false }: { icon: ReactNode; label: string; wrap?: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/45 px-3 py-2 text-xs font-semibold text-muted-foreground">
       {icon}
-      <span className="truncate">{label}</span>
+      <span className={wrap ? "min-w-0 break-words" : "truncate"}>{label}</span>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OperationsQueueTable } from "../src/components/pages/operations-board/OperationsQueueTable";
-import { getAllDeliveryOperationItems } from "../src/lib/deliveryOperations";
+import { getAllDeliveryOperationItems, getDeliveryCardAddress } from "../src/lib/deliveryOperations";
 import { buildDeliverySlip } from "../src/lib/deliverySlip";
 import { normalizeOperationsQueueItem } from "../src/lib/operationsBoard";
 
@@ -125,5 +125,28 @@ describe("courier delivery slip", () => {
   it("is not offered outside the courier board", () => {
     render(table(false));
     expect(screen.queryByRole("button", { name: "طباعة للمندوب" })).toBeNull();
+  });
+
+  it("shows the full address on the card instead of a dash", () => {
+    render(table(true));
+    expect(
+      screen.getByText(
+        "فيلا بجوار المسجد، الباب الخلفي، المدينة: جدة، الحي: الصفا، الشارع: شارع التحلية، رقم المبنى: 12"
+      )
+    ).toBeTruthy();
+  });
+
+  it("builds the card address without line1, and for one-time orders", () => {
+    const raw = (address: unknown, extra = {}) =>
+      normalizeOperationsQueueItem(
+        rawDelivery({ fulfillment: { type: "home_delivery", delivery: { address } }, ...extra })
+      );
+    expect(getDeliveryCardAddress(raw({ district: "الصفا", building: "12" }))).toBe("الصفا، مبنى 12");
+    expect(getDeliveryCardAddress(raw(null))).toBe("لا يوجد عنوان مسجل");
+
+    const order = raw({ line1: "برج السلام" }, { entityType: "order", source: "one_time_order" });
+    render(<OperationsQueueTable items={[order]} isPending={false} onAction={vi.fn()} />);
+    expect(screen.getByText("برج السلام")).toBeTruthy();
+    expect(screen.queryByText("الفرع غير محدد")).toBeNull();
   });
 });
