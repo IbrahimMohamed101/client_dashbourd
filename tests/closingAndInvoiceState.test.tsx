@@ -284,3 +284,66 @@ it("does not silently use old local totals when expectedTotals is absent", async
   )).toBe(true));
   expect(screen.getByRole("button", { name: /حفظ وإرسال/ })).toBeDisabled();
 });
+
+it("lets an admin switch the day to cashier invoices and then lists every channel", async () => {
+  const sar = (halalas: number) => new Intl.NumberFormat("ar-SA", {
+    minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(halalas / 100);
+  const channels = [
+    { id: "restaurant", label: "المطعم", invoiceCount: 3, grossHalalas: 10800, refundCount: 1, refundsHalalas: 500, netHalalas: 10300 },
+    { id: "jahez", label: "جاهز", invoiceCount: 1, grossHalalas: 2500, refundCount: 0, refundsHalalas: 0, netHalalas: 2500 },
+  ];
+  const base = {
+    businessDate: "2026-11-08", status: "new", requiresReason: false, reasonCodes: [],
+    channels: { restaurantHalala: 0, hungerstationHalala: 0, keetaHalala: 0, other: [] },
+    collections: { cashHalala: 0, cardHalala: 0 },
+    confirmedSubscriptionCount: null, discrepancyReason: "", notes: "", history: [],
+    automatic: { count: 1, amountHalala: 50000, cashHalala: 50000, cardHalala: 0, moyasarHalala: 0, unknownHalala: 0, rows: [
+      { paymentId: "p1", subscriptionId: "s1", customerName: "عميل تجريبي", amountHalala: 50000, method: "cash",
+        paymentTypeLabelAr: "تفعيل اشتراك", paidAt: "2026-11-08T11:07:30.000Z" },
+      { paymentId: "p2", subscriptionId: null, amountHalala: 100, method: "card" },
+    ] },
+    summary: {},
+    expectedTotals: {
+      businessDate: "2026-11-08",
+      pos: { invoiceCount: 4, refundCount: 1, grossHalalas: 13300, refundsHalalas: 500, netHalalas: 12800,
+        restaurantCashHalalas: 10300, restaurantNetworkHalalas: 0, restaurantExternalRefundHalalas: 0,
+        appReceivableByChannelHalalas: { jahez: 2500 }, unresolvedRefundInvoiceCount: 0, channels },
+      subscriptions: { paymentCount: 0, cashHalalas: 0, visaHalalas: 0 },
+      expected: { cashHalalas: 10300, networkHalalas: 0, appReceivableHalalas: 2500, totalHalalas: 12800 },
+    },
+  };
+  const manual = { ...base, closingVersion: "LEGACY_V1", posActivation: { available: true, code: null, message: null } };
+  const automatic = { ...base, closingVersion: "POS_V2",
+    posAfterClosing: { invoiceCount: 2, refundCount: 0, netHalalas: 1200 }, status: "submitted" };
+  api.get.mockResolvedValue({ data: { data: manual } });
+  api.post.mockImplementation(async () => {
+    api.get.mockResolvedValue({ data: { data: automatic } });
+    return { data: { data: automatic } };
+  });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  await Route.options.component?.preload?.();
+  const Page = Route.options.component! as React.ComponentType;
+  await act(async () => { mount(<Suspense fallback={<div>Loading closing</div>}><Page /></Suspense>); });
+  // 11:07 UTC is 2:07 PM in Riyadh, whatever the device's own time zone is.
+  const times = within(await screen.findByRole("list", { name: "اشتراكات اليوم بالساعة" })).getAllByRole("listitem");
+  expect(times[0]).toHaveTextContent("عميل تجريبي");
+  expect(times[0]).toHaveTextContent(/٢:٠٧\s*م/);
+  expect(times[1]).toHaveTextContent("الوقت غير مسجل");
+  const button = await screen.findByRole("button", { name: "تفعيل التقفيل التلقائي" });
+  expect(screen.getByLabelText("مبيعات هنجرستيشن — يدوي")).toBeInTheDocument();
+  fireEvent.click(button);
+  expect(api.post).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.queryByLabelText("مبيعات هنجرستيشن — يدوي")).not.toBeInTheDocument());
+  expect(api.post).toHaveBeenCalledWith("/api/dashboard/daily-closings/2026-11-08/activate-pos", {});
+  expect(screen.queryByRole("button", { name: "تفعيل التقفيل التلقائي" })).not.toBeInTheDocument();
+  const table = screen.getByRole("table", { name: "مبيعات كل قناة من الكاشير" });
+  const jahez = within(table).getByRole("rowheader", { name: "جاهز" }).closest("tr")!;
+  expect(jahez).toHaveTextContent(sar(2500));
+  expect(within(table).getByRole("rowheader", { name: "المطعم" }).closest("tr")).toHaveTextContent(sar(10300));
+  expect(within(screen.getByLabelText("مستحقات التطبيقات من POS")).getByText("جاهز")).toBeInTheDocument();
+  expect(screen.getByText(/بعد إرسال التقفيلة اتسجّل/)).toHaveTextContent(sar(1200));
+  expect(screen.queryByText(/LEGACY_V1|POS_V2/)).not.toBeInTheDocument();
+  confirm.mockRestore();
+});

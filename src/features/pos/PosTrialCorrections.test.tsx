@@ -103,7 +103,7 @@ describe("POS history channel name from published catalog", () => {
     ]);
     const user = userEvent.setup();
     render(<PosInvoiceHistory catalog={catalog} onSale={() => undefined} />);
-    expect(await screen.findByText("جاهز منشور")).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: "جاهز منشور" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "كيتا" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "future-id" })).toBeInTheDocument();
     const filter = screen.getByRole("combobox", { name: "قناة الفواتير" });
