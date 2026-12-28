@@ -374,3 +374,92 @@ it("lets an admin switch the day to cashier invoices and then lists every channe
   expect(screen.queryByText(/LEGACY_V1|POS_V2/)).not.toBeInTheDocument();
   confirm.mockRestore();
 });
+
+it("lets an admin close a day the scheduler missed, and never an open one", async () => {
+  const base = {
+    businessDate: "2026-12-27", status: "new",
+    closingVersion: "POS_V2", calculationMode: "pos_expected_totals",
+    requiresReason: false, reasonCodes: [],
+    channels: { restaurantHalala: 0, hungerstationHalala: 0, keetaHalala: 0, other: [] },
+    collections: { cashHalala: 0, cardHalala: 0 },
+    confirmedSubscriptionCount: null, discrepancyReason: "", notes: "", history: [],
+    automatic: { count: 0, amountHalala: 0, cashHalala: 0, cardHalala: 0,
+      moyasarHalala: 309440, unknownHalala: 0, rows: [] },
+    summary: {},
+    businessDayBounds: { businessDate: "2026-12-27", start: "2026-12-26T21:00:00.000Z",
+      end: "2026-12-27T21:00:00.000Z", timezone: "Asia/Riyadh", cutoff: "00:00" },
+    expectedTotals: {
+      businessDate: "2026-12-27",
+      pos: { invoiceCount: 72, refundCount: 0, grossHalalas: 282000, refundsHalalas: 0,
+        netHalalas: 282000, restaurantCashHalalas: 12900, restaurantNetworkHalalas: 172600,
+        restaurantExternalRefundHalalas: 0,
+        appReceivableByChannelHalalas: { keeta: 96500 }, unresolvedRefundInvoiceCount: 0 },
+      subscriptions: { paymentCount: 3, cashHalalas: 0, visaHalalas: 142635 },
+      online: { provider: "moyasar", paymentCount: 2, moyasarHalalas: 309440, byTypeHalalas: {} },
+      expected: { cashHalalas: 12900, networkHalalas: 315235, appReceivableHalalas: 96500,
+        totalHalalas: 424635, moyasarHalalas: 309440, grandTotalHalalas: 734075 },
+    },
+  };
+  // The day already ended, so recovery is offered.
+  api.get.mockResolvedValue({ data: { status: true, data: { ...base, businessDayEnded: true } } });
+  await Route.options.component?.preload?.();
+  const Page = Route.options.component! as React.ComponentType;
+  await act(async () => {
+    mount(<Suspense fallback={<div>Loading closing</div>}><Page /></Suspense>);
+  });
+  const closeNow = await screen.findByRole("button", { name: "اقفل اليوم ده دلوقتي" });
+
+  // Confirmation is required before anything is written.
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  fireEvent.click(closeNow);
+  expect(api.post).not.toHaveBeenCalled();
+
+  confirm.mockReturnValue(true);
+  api.post.mockResolvedValue({ data: { data: {
+    ...base, status: "submitted", businessDayEnded: true,
+    generatedBy: "system", automaticClosing: true,
+  } } });
+  fireEvent.click(closeNow);
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith(
+    "/api/dashboard/daily-closings/2026-12-27/auto-close", {}
+  ));
+  // Once closed, there is nothing left to recover.
+  await waitFor(() => expect(
+    screen.queryByRole("button", { name: "اقفل اليوم ده دلوقتي" })
+  ).not.toBeInTheDocument());
+  confirm.mockRestore();
+});
+
+it("does not offer to close a business day that has not ended yet", async () => {
+  api.get.mockResolvedValue({ data: { status: true, data: {
+    businessDate: "2026-12-28", status: "new",
+    closingVersion: "POS_V2", calculationMode: "pos_expected_totals",
+    requiresReason: false, reasonCodes: [],
+    channels: { restaurantHalala: 0, hungerstationHalala: 0, keetaHalala: 0, other: [] },
+    collections: { cashHalala: 0, cardHalala: 0 },
+    confirmedSubscriptionCount: null, discrepancyReason: "", notes: "", history: [],
+    automatic: { count: 0, amountHalala: 0, cashHalala: 0, cardHalala: 0,
+      moyasarHalala: 0, unknownHalala: 0, rows: [] },
+    summary: {},
+    businessDayEnded: false,
+    expectedTotals: {
+      businessDate: "2026-12-28",
+      pos: { invoiceCount: 41, refundCount: 0, grossHalalas: 166600, refundsHalalas: 0,
+        netHalalas: 166600, restaurantCashHalalas: 11250, restaurantNetworkHalalas: 112100,
+        restaurantExternalRefundHalalas: 0,
+        appReceivableByChannelHalalas: { hungerstation: 43250 }, unresolvedRefundInvoiceCount: 0 },
+      subscriptions: { paymentCount: 0, cashHalalas: 0, visaHalalas: 0 },
+      online: { provider: "moyasar", paymentCount: 2, moyasarHalalas: 162730, byTypeHalalas: {} },
+      expected: { cashHalalas: 11250, networkHalalas: 112100, appReceivableHalalas: 43250,
+        totalHalalas: 166600, moyasarHalalas: 162730, grandTotalHalalas: 329330 },
+    },
+  } } });
+  await Route.options.component?.preload?.();
+  const Page = Route.options.component! as React.ComponentType;
+  await act(async () => {
+    mount(<Suspense fallback={<div>Loading closing</div>}><Page /></Suspense>);
+  });
+  // The running day shows its money, but closing it early would hide the rest of it.
+  await screen.findByLabelText("فلوس اليوم");
+  expect(screen.queryByRole("button", { name: "اقفل اليوم ده دلوقتي" })).not.toBeInTheDocument();
+});
