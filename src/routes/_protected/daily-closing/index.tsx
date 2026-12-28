@@ -2,9 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, Check, CheckCircle2, ClipboardCheck, ChevronDown, ChevronUp, FileCheck2, Info, Plus, RefreshCw, Save, Send, ShoppingBag, Store, Trash2, Wallet, CreditCard } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ClipboardCheck, ChevronDown, ChevronUp, FileCheck2, Globe, Info, Plus, Printer, RefreshCw, Save, Send, ShoppingBag, Store, Trash2, Wallet, CreditCard } from "lucide-react";
 
 import api from "@/lib/apis";
+import { buildReceiptHtml, type ClosingReceipt } from "@/features/closing/closingReceipt";
 import { useAuth } from "@/hooks/useAuth";
 import { posChannelLabel } from "@/features/pos/posSaleChannels";
 import { getTodayKSADate } from "@/utils/ksaDate";
@@ -95,11 +96,16 @@ type ServerExpectedTotals = {
     unresolvedRefundInvoiceCount: number;
   };
   subscriptions: { paymentCount: number; cashHalalas: number; visaHalalas: number };
+  online?: { provider: string; paymentCount: number; moyasarHalalas: number;
+    byTypeHalalas: Record<string, number> };
   expected: {
     cashHalalas: number;
     networkHalalas: number;
     appReceivableHalalas: number;
     totalHalalas: number;
+    // Gateway money of the day, and the day's full intake including it.
+    moyasarHalalas?: number;
+    grandTotalHalalas?: number;
   };
 };
 type Reconciliation = {
@@ -120,6 +126,8 @@ type BusinessDayBounds = {
 type ClosingView = ClosingValues & {
   businessDate: string; status: "new" | "draft" | "submitted" | "approved";
   closingVersion: ClosingVersion; calculationMode: string;
+  // `system` means the midnight job produced it: no figure in it was typed.
+  generatedBy?: "cashier" | "system"; automaticClosing?: boolean;
   requiresReason: boolean; reasonCodes: string[];
   automatic: Automatic; summary: Summary; expectedTotals: ServerExpectedTotals; reconciliation: Reconciliation;
   posActivation?: { available: boolean; canActivate?: boolean; code: string | null; message: string | null };
@@ -220,6 +228,35 @@ function parseForm(form: FormState, version: ClosingVersion): ClosingValues {
     discrepancyReason: form.discrepancyReason.trim(), notes: form.notes.trim(),
   };
 }
+// Same hidden-iframe print path the temporary-credentials sheet uses, so the
+// receipt prints on its own and never drags the dashboard layout with it.
+function openPrintFrame(html: string) {
+  const iframe = document.createElement("iframe");
+  iframe.style.cssText = "position:fixed;width:0;height:0;border:0;opacity:0";
+  iframe.setAttribute("aria-hidden", "true");
+  const removeFrame = () => window.setTimeout(() => iframe.remove(), 250);
+  document.body.appendChild(iframe);
+  const doc = iframe.contentDocument;
+  const frameWindow = iframe.contentWindow;
+  if (!doc || !frameWindow) {
+    removeFrame();
+    toast.error("تعذر بدء الطباعة من المتصفح.");
+    return;
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+  try {
+    frameWindow.focus();
+    frameWindow.print();
+    frameWindow.addEventListener("afterprint", removeFrame, { once: true });
+    window.setTimeout(removeFrame, 5000);
+  } catch {
+    removeFrame();
+    toast.error("تعذر بدء الطباعة من المتصفح.");
+  }
+}
+
 function formatError(error: unknown) {
   const e = error as { response?: { data?: { message?: string } }; message?: string };
   return e?.response?.data?.message || e?.message || "تعذر تنفيذ العملية";
@@ -263,6 +300,11 @@ function DailyClosingPage() {
   const view = query.data;
   const locked = view?.status === "submitted" || view?.status === "approved";
   const isPosV2 = view?.closingVersion === "POS_V2";
+  // Once the day is computed from the cashier's invoices, the server owns every
+  // figure and closes the day by itself at the cutoff. Nothing is typed in, so
+  // the page shows the money and nothing else. LEGACY_V1 days keep the old form
+  // because that is the only way their historical numbers were ever recorded.
+  const serverOwned = isPosV2;
   const form = !edited && view ? formFromView(view) : formDraft;
   const showCountCorrection = countCorrectionChoice ?? (view?.confirmedSubscriptionCount != null);
   const showExtraNotes = extraNotesChoice ?? Boolean(view?.notes);
@@ -318,6 +360,14 @@ function DailyClosingPage() {
     },
     onError: (e) => toast.error(formatError(e)),
   });
+  // Printing fetches the sheet fresh instead of reusing the page state, so a
+  // locked closing always prints its own frozen snapshot.
+  const printReceipt = useMutation({
+    mutationFn: async () => (await api.get<{ status: boolean; data: ClosingReceipt }>(
+      `/api/dashboard/daily-closings/${date}/receipt`)).data.data,
+    onSuccess: (receipt) => openPrintFrame(buildReceiptHtml(receipt)),
+    onError: (e) => toast.error(formatError(e)),
+  });
   const action = useMutation({
     mutationFn: async (kind: "save" | "submit" | "approve" | "return") => {
       if (kind === "save" || kind === "submit") {
@@ -360,6 +410,13 @@ function DailyClosingPage() {
   const expectedNetwork = totals?.expected.networkHalalas ?? 0;
   const expectedApps = isPosV2 ? (totals?.expected.appReceivableHalalas ?? 0) : (view?.summary?.appReceivablesHalala ?? 0);
   const expectedTotal = isPosV2 ? (totals?.expected.totalHalalas ?? 0) : (view?.summary?.totalSalesHalala ?? 0);
+  // Gateway money never reaches the drawer or the terminal, so it is reported
+  // on its own line — but it is money that arrived, so the day's total has it.
+  const moyasarTotal = totals?.expected.moyasarHalalas
+    ?? totals?.online?.moyasarHalalas ?? automatic?.moyasarHalala ?? 0;
+  const grandTotal = totals?.expected.grandTotalHalalas ?? expectedTotal + moyasarTotal;
+  // Money actually in hand or on its way to the bank; app receivables are not.
+  const collectedTotal = expectedCash + expectedNetwork + moyasarTotal;
   const subscriptionCash = isPosV2 ? (subscriptionTotals?.cashHalalas ?? 0) : (automatic?.cashHalala ?? 0);
   const subscriptionNetwork = isPosV2 ? (subscriptionTotals?.visaHalalas ?? 0) : (automatic?.cardHalala ?? 0);
   const subscriptionCollections = subscriptionCash + subscriptionNetwork;
@@ -427,7 +484,7 @@ function DailyClosingPage() {
               <p className="text-xs font-medium text-muted-foreground">بيسك دايت / حسابات المطعم</p>
               <h1 className="text-xl font-bold tracking-tight sm:text-2xl">تقفيلة اليوم</h1>
               <Badge variant="outline">{isPosV2 ? "تلقائي من فواتير الكاشير" : "إدخال يدوي"}</Badge>
-              <p className="max-w-lg text-sm leading-6 text-muted-foreground">{isPosV2 ? "مبيعات كل قناة بتيجي من فواتير الكاشير لوحدها؛ اكتب الكاش والشبكة اللي عدّيتهم بس." : "سجّل مبيعات كل مصدر، ثم طابق الكاش والشبكة مع إجمالي اليوم."}</p>
+              <p className="max-w-lg text-sm leading-6 text-muted-foreground">{serverOwned ? "كل فلوس اليوم بتتحسب لوحدها من فواتير الكاشير والمدفوعات، والتقفيلة بتتعمل مع نهاية يوم العمل. مفيش أي خانة بتتكتب بالإيد." : "سجّل مبيعات كل مصدر، ثم طابق الكاش والشبكة مع إجمالي اليوم."}</p>
             </div>
           </div>
           <Badge variant="outline" className="h-8 rounded-full bg-background px-3 text-xs font-medium">
@@ -446,6 +503,11 @@ function DailyClosingPage() {
             <RefreshCw className={query.isFetching ? "size-4 animate-spin" : "size-4"} aria-hidden="true" />
             تحديث البيانات
           </Button>
+          {!serverOwned && view && <Button variant="outline" className="h-11 rounded-xl bg-background"
+            disabled={printReceipt.isPending} onClick={() => printReceipt.mutate()}>
+            <Printer className="size-4" aria-hidden="true" />
+            {printReceipt.isPending ? "جارٍ التجهيز..." : "اطبع فاتورة التقفيلة"}
+          </Button>}
           {edited && <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">تعديلات غير محفوظة</span>}
           {serverBusinessDate && date !== serverBusinessDate && <Button variant="ghost" className="h-11 rounded-xl text-xs"
             disabled={action.isPending} onClick={() => changeDate(serverBusinessDate)}>
@@ -516,6 +578,41 @@ function DailyClosingPage() {
                   : null}
                 {status === "submitted" ? " رجّع التقفيلة للتعديل وابعتها تاني علشان يدخلوا." : ""}</span>
               </div>}
+              {serverOwned && <section aria-label="فلوس اليوم" className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-muted-foreground">كل اللي دخل النهارده</p>
+                    <p className="text-3xl font-bold tracking-tight tabular-nums sm:text-4xl" dir="ltr">
+                      {hasServerTotals ? moneySar(grandTotal) : "—"}
+                    </p>
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      كاش + شبكة + ميسر + مستحقات التطبيقات. كله محسوب من فواتير الكاشير والمدفوعات المسجلة.
+                    </p>
+                  </div>
+                  <Button variant="outline" className="h-11 shrink-0 rounded-xl"
+                    disabled={printReceipt.isPending || !hasServerTotals}
+                    onClick={() => printReceipt.mutate()}>
+                    <Printer className="size-4" aria-hidden="true" />
+                    {printReceipt.isPending ? "جارٍ التجهيز..." : "اطبع فاتورة التقفيلة"}
+                  </Button>
+                </div>
+                <div className="mt-5 grid grid-cols-2 gap-2 border-t pt-4 sm:grid-cols-4">
+                  <Value label="كاش في الدرج" value={hasServerTotals ? moneySar(expectedCash) : "—"} />
+                  <Value label="شبكة (جهاز نقاط البيع)" value={hasServerTotals ? moneySar(expectedNetwork) : "—"} />
+                  <Value label="ميسر (دفع أونلاين)" value={hasServerTotals ? moneySar(moyasarTotal) : "—"} />
+                  <Value label="مستحق على التطبيقات" value={hasServerTotals ? moneySar(expectedApps) : "—"} />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/50 px-4 py-3 text-sm">
+                  <span className="font-medium">الفلوس اللي في إيدك فعلًا (كاش + شبكة + ميسر)</span>
+                  <strong dir="ltr" className="text-lg tabular-nums">{hasServerTotals ? moneySar(collectedTotal) : "—"}</strong>
+                </div>
+                <p className="mt-2 flex items-start gap-2 text-xs leading-6 text-muted-foreground">
+                  <Globe className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
+                  ميسر بيروح حساب البنك من البوابة على طول، فمش موجود في الدرج ولا على الجهاز.
+                  مستحقات التطبيقات لسه متحصّلتش.
+                </p>
+              </section>}
+
               <section aria-label="ملخص التقفيلة" className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="space-y-1">
@@ -602,7 +699,7 @@ function DailyClosingPage() {
                         <strong dir="ltr" className="tabular-nums">{hasServerTotals ? moneySar(expectedApps) : "—"}</strong>
                       </div>
                     </div>}
-                    <div className="space-y-2 border-t pt-4">
+                    {!serverOwned && <><div className="space-y-2 border-t pt-4">
                       <h3 className="text-sm font-semibold">{isPosV2 ? "قنوات مش بتتسجل على الكاشير" : "البيانات اليدوية للقنوات"}</h3>
                       <p className="text-xs text-muted-foreground">{isPosV2 ? "القنوات الأخرى تُضاف للمستحقات فقط عند الحفظ، ولا تُضاف للكاش أو الشبكة." : "التقفيلة دي بتتحسب من الأرقام اللي بتكتبها هنا."}</p>
                     </div>
@@ -652,7 +749,7 @@ function DailyClosingPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/50 px-4 py-3">
                       <span className="text-sm font-medium">{isPosV2 ? "مستحقات القنوات الأخرى (بعد الحفظ)" : "إجمالي المبيعات اليدوية"}</span>
                       <strong dir="ltr" className="text-lg tabular-nums">{moneySar(manualChannelSales)}</strong>
-                    </div>
+                    </div></>}
                   </CardContent>
                 </Card>
               </section>
@@ -666,35 +763,61 @@ function DailyClosingPage() {
                       </span>
                       <div>
                         <CardTitle id="closing-collections-title" className="text-base sm:text-lg">2. التحصيل</CardTitle>
-                        <p className="mt-1 text-xs text-muted-foreground">اكتب اللي اتحصّل بالفعل من الكاشير، مش إجمالي كل المبيعات.</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{serverOwned
+                          ? "محسوب من فواتير الكاشير والمدفوعات المسجلة؛ مفيش حاجة بتتكتب بالإيد."
+                          : "اكتب اللي اتحصّل بالفعل من الكاشير، مش إجمالي كل المبيعات."}</p>
                       </div>
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-5 px-4 py-5 sm:px-6">
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    {serverOwned ? <div className="grid gap-3 sm:grid-cols-3">
                       <div className="rounded-2xl border border-border/70 p-4">
                         <div className="mb-2 flex items-center gap-2 text-muted-foreground">
                           <Wallet className="size-4" aria-hidden="true" /><span className="text-xs">الخزنة / الدرج</span>
                         </div>
-                        {amountField("المدفوع كاش", "cash")}
+                        <p className="text-xs text-muted-foreground">كاش</p>
+                        <p dir="ltr" className="mt-1 text-2xl font-bold tabular-nums">{hasServerTotals ? moneySar(expectedCash) : "—"}</p>
                       </div>
                       <div className="rounded-2xl border border-border/70 p-4">
                         <div className="mb-2 flex items-center gap-2 text-muted-foreground">
                           <CreditCard className="size-4" aria-hidden="true" /><span className="text-xs">جهاز نقاط البيع</span>
                         </div>
-                        {amountField("المدفوع شبكة", "card")}
+                        <p className="text-xs text-muted-foreground">شبكة</p>
+                        <p dir="ltr" className="mt-1 text-2xl font-bold tabular-nums">{hasServerTotals ? moneySar(expectedNetwork) : "—"}</p>
                       </div>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <Check className="size-4 text-primary" aria-hidden="true" />
-                        <div>
-                          <p className="text-sm font-semibold">ميسر — محسوب تلقائيًا</p>
-                          <p className="text-xs text-muted-foreground">لا تضيف مبلغ ميسر للكاش أو الشبكة مرة ثانية.</p>
+                      <div className="rounded-2xl border border-border/70 p-4">
+                        <div className="mb-2 flex items-center gap-2 text-muted-foreground">
+                          <Globe className="size-4" aria-hidden="true" /><span className="text-xs">بوابة الدفع</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground">ميسر</p>
+                        <p dir="ltr" className="mt-1 text-2xl font-bold tabular-nums">{hasServerTotals ? moneySar(moyasarTotal) : "—"}</p>
+                      </div>
+                    </div> : <>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="rounded-2xl border border-border/70 p-4">
+                          <div className="mb-2 flex items-center gap-2 text-muted-foreground">
+                            <Wallet className="size-4" aria-hidden="true" /><span className="text-xs">الخزنة / الدرج</span>
+                          </div>
+                          {amountField("المدفوع كاش", "cash")}
+                        </div>
+                        <div className="rounded-2xl border border-border/70 p-4">
+                          <div className="mb-2 flex items-center gap-2 text-muted-foreground">
+                            <CreditCard className="size-4" aria-hidden="true" /><span className="text-xs">جهاز نقاط البيع</span>
+                          </div>
+                          {amountField("المدفوع شبكة", "card")}
                         </div>
                       </div>
-                      <strong dir="ltr" className="text-lg tabular-nums">{moneySar(automatic?.moyasarHalala ?? 0)}</strong>
-                    </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <Check className="size-4 text-primary" aria-hidden="true" />
+                          <div>
+                            <p className="text-sm font-semibold">ميسر — محسوب تلقائيًا</p>
+                            <p className="text-xs text-muted-foreground">لا تضيف مبلغ ميسر للكاش أو الشبكة مرة ثانية.</p>
+                          </div>
+                        </div>
+                        <strong dir="ltr" className="text-lg tabular-nums">{moneySar(automatic?.moyasarHalala ?? 0)}</strong>
+                      </div>
+                    </>}
                     {!isPosV2 && <div aria-label="التوقعات والتسوية المالية القديمة" className="space-y-3 rounded-2xl bg-muted/40 p-4">
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <Value label="المتوقع تحصيله محليًا" value={moneySar(view?.summary?.localExpectedHalala ?? 0)} />
@@ -709,35 +832,21 @@ function DailyClosingPage() {
                         <span>الفرق الكلي</span><strong dir="ltr">{moneySar(view?.summary?.overallDifferenceHalala ?? 0)}</strong>
                       </div>
                     </div>}
-                    {isPosV2 && <div aria-label="التوقعات والتسوية المالية" className="space-y-3 rounded-2xl bg-muted/40 p-4">
+                    {serverOwned && <div aria-label="التوقعات والتسوية المالية" className="space-y-3 rounded-2xl bg-muted/40 p-4">
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <Value label="المفروض كاش" value={hasServerTotals ? moneySar(expectedCash) : "—"} />
                         <Value label="المفروض شبكة" value={hasServerTotals ? moneySar(expectedNetwork) : "—"} />
                         <Value label="مستحقات التطبيقات" value={hasServerTotals ? moneySar(expectedApps) : "—"} />
                         <Value label="الإجمالي المتوقع" value={hasServerTotals ? moneySar(expectedTotal) : "—"} />
                       </div>
-                      <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-                        <span>فرق الكاش (المعدود − المتوقع)</span>
-                        <strong dir="ltr">{hasServerTotals ? moneySar(cashDifference) : "—"}</strong>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+                        <span className="font-semibold">كل اللي دخل النهارده (مع ميسر)</span>
+                        <strong dir="ltr" className="tabular-nums">{hasServerTotals ? moneySar(grandTotal) : "—"}</strong>
                       </div>
-                      <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-                        <span>فرق الشبكة (المعدود − المتوقع)</span>
-                        <strong dir="ltr">{hasServerTotals ? moneySar(networkDifference) : "—"}</strong>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                        <span>المفروض يتحصّل كاش وشبكة — من النظام</span>
-                        <strong dir="ltr" className="tabular-nums">{hasServerTotals ? moneySar(expectedCash + expectedNetwork) : "—"}</strong>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                        <span>المسجّل فعليًا كاش وشبكة</span>
-                        <strong dir="ltr" className="tabular-nums">{moneySar(collected)}</strong>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                        <span className="font-semibold">الفرق</span>
-                        <strong dir="ltr" className={hasServerTotals && difference === 0 ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}>
-                          {hasServerTotals ? moneySar(difference) : "—"}
-                        </strong>
-                      </div>
+                      <p className="text-xs leading-6 text-muted-foreground">
+                        مفيش عدّ يدوي للدرج هنا: الأرقام دي هي اللي النظام مسجّله من فواتير الكاشير والمدفوعات.
+                        لو عدّيت الدرج ولقيت فرق، بلّغ المدير علشان يراجع.
+                      </p>
                     </div>}
                                     </CardContent>
                 </Card>
@@ -834,7 +943,7 @@ function DailyClosingPage() {
                         </div>)}
                       </div>
                     </div>}
-                    <button type="button" className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
+                    {!serverOwned && <><button type="button" className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
                       aria-expanded={showCountCorrection} onClick={() => setShowCountCorrection(!showCountCorrection)}>
                       عدد الاشتراكات عند الموظف مختلف؟
                       {showCountCorrection ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
@@ -850,7 +959,7 @@ function DailyClosingPage() {
                       <p className={countDiff === 0 ? "text-xs text-emerald-700" : "text-xs text-amber-700"}>
                         فرق العدد: {countDiff}
                       </p>
-                    </div>}
+                    </div>}</>}
                   </CardContent>
                 </Card>
               </section>
@@ -894,24 +1003,32 @@ function DailyClosingPage() {
                         {reasonCodes.map(code => <li key={code}>{closingReasonLabel(code)}</li>)}
                       </ul>}
                       {edited && <p className="text-xs text-muted-foreground">أسباب المراجعة صادرة من آخر نسخة محفوظة؛ الحفظ يحدث الحساب من السيرفر.</p>}
-                      <div className="space-y-2">
-                      <Label htmlFor="discrepancy-reason">
-                        {reviewNeeded ? "سبب الفرق أو الملاحظة (مطلوب)" : "سبب الفرق أو الملاحظة (اختياري)"}
-                      </Label>
-                      <Textarea id="discrepancy-reason" disabled={!canEdit} rows={3} className="min-h-24 rounded-xl"
-                        placeholder="مثلاً: يوجد اشتراك ملغي، أو مبلغ الشبكة لم يظهر في التقرير..."
-                        value={form.discrepancyReason} onChange={e => change("discrepancyReason", e.target.value)} />
-                      {reviewNeeded && !form.discrepancyReason.trim() && <p className="text-xs text-amber-700">اكتب سبب الاختلاف لتقدر ترسل التقفيلة للمراجعة.</p>}
-                    </div>
-                    <button type="button" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-                      aria-expanded={showExtraNotes} onClick={() => setShowExtraNotes(!showExtraNotes)}>
-                      ملاحظات إضافية (اختياري) {showExtraNotes ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-                    </button>
-                    {showExtraNotes && <div className="space-y-2">
-                      <Label htmlFor="closing-notes">ملاحظات الموظف</Label>
-                      <Textarea id="closing-notes" disabled={!canEdit} rows={2} className="rounded-xl" value={form.notes}
-                        onChange={e => change("notes", e.target.value)} placeholder="أي تفاصيل تفيد المدير عند المراجعة..." />
-                    </div>}
+                      {serverOwned
+                        ? (view.discrepancyReason || view.notes) && <div className="space-y-1 rounded-xl border p-3 text-sm">
+                          <p className="font-medium">ملاحظات السيرفر على التقفيلة</p>
+                          {view.discrepancyReason && <p className="text-muted-foreground">{view.discrepancyReason}</p>}
+                          {view.notes && <p className="text-xs text-muted-foreground">{view.notes}</p>}
+                        </div>
+                        : <>
+                          <div className="space-y-2">
+                            <Label htmlFor="discrepancy-reason">
+                              {reviewNeeded ? "سبب الفرق أو الملاحظة (مطلوب)" : "سبب الفرق أو الملاحظة (اختياري)"}
+                            </Label>
+                            <Textarea id="discrepancy-reason" disabled={!canEdit} rows={3} className="min-h-24 rounded-xl"
+                              placeholder="مثلاً: يوجد اشتراك ملغي، أو مبلغ الشبكة لم يظهر في التقرير..."
+                              value={form.discrepancyReason} onChange={e => change("discrepancyReason", e.target.value)} />
+                            {reviewNeeded && !form.discrepancyReason.trim() && <p className="text-xs text-amber-700">اكتب سبب الاختلاف لتقدر ترسل التقفيلة للمراجعة.</p>}
+                          </div>
+                          <button type="button" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                            aria-expanded={showExtraNotes} onClick={() => setShowExtraNotes(!showExtraNotes)}>
+                            ملاحظات إضافية (اختياري) {showExtraNotes ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                          </button>
+                          {showExtraNotes && <div className="space-y-2">
+                            <Label htmlFor="closing-notes">ملاحظات الموظف</Label>
+                            <Textarea id="closing-notes" disabled={!canEdit} rows={2} className="rounded-xl" value={form.notes}
+                              onChange={e => change("notes", e.target.value)} placeholder="أي تفاصيل تفيد المدير عند المراجعة..." />
+                          </div>}
+                        </>}
                     <div className="flex items-start gap-2 text-xs leading-6 text-muted-foreground">
                       <Info className="mt-1 size-4 shrink-0" aria-hidden="true" />
                       هنجرستيشن وكيتا مستحقات وليست بالضرورة أموالًا وصلت البنك. المبيعات لا تعني صافي الربح.
@@ -960,7 +1077,15 @@ function DailyClosingPage() {
                 التقفيلة معتمدة ومقفلة. أي تصحيح مالي بعد الاعتماد يحتاج إجراء إداري منفصل.
               </div>}
 
-              {!locked && <div className="sticky bottom-3 z-20 rounded-2xl border border-border/70 bg-background/95 p-3 shadow-lg shadow-black/10 backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:p-4">
+              {serverOwned && !locked && <div className="flex items-start gap-2 rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm">
+                <ClipboardCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>
+                  التقفيلة بتتعمل لوحدها مع نهاية يوم العمل
+                  {bounds ? <> الساعة <bdi>{bounds.cutoff}</bdi></> : null} بتوقيت السعودية،
+                  من فواتير الكاشير والمدفوعات المسجلة. مفيش حاجة محتاجة تتكتب، وتقدر تطبع الفاتورة في أي وقت.
+                </span>
+              </div>}
+              {!locked && !serverOwned && <div className="sticky bottom-3 z-20 rounded-2xl border border-border/70 bg-background/95 p-3 shadow-lg shadow-black/10 backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold">{edited ? "فيه بيانات جديدة لسه متحفظتش" : "جاهز للحفظ أو الإرسال"}</p>
