@@ -51,9 +51,22 @@ export function leadMessage(lead: WhatsAppLead, staffName = ""): LeadMessage {
     "1️⃣ وجبة", "2️⃣ وجبتين", "3️⃣ ثلاث أو أكثر"].join("\n") };
 }
 
-export function leadWhatsAppLink(lead: WhatsAppLead, text: string) {
+/** iPadOS introduces itself as a Mac, so touch points tell the two apart. */
+function isPhoneOrTablet() {
+  const { userAgent, maxTouchPoints } = window.navigator;
+  return /Android|iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
+}
+// wa.me rewrites the text on its way to WhatsApp and turns every emoji into «�» (checked 2026-12-28).
+// Computers go straight to WhatsApp Web; phones hand this address to the app itself.
+export function leadWhatsAppLink(lead: WhatsAppLead, text: string, mobile = isPhoneOrTablet()) {
   const digits = lead.phone.replace(/\D/g, "");
-  return /^9665\d{8}$/.test(digits) ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : "";
+  if (!/^9665\d{8}$/.test(digits)) return "";
+  return `https://${mobile ? "api" : "web"}.whatsapp.com/send?phone=${digits}&text=${encodeURIComponent(text)}`;
+}
+
+/** A safety net if WhatsApp changes how it reads links: the exact text is also put on the clipboard. */
+export async function copyMessage(text: string) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
 const STAFF_NAME_KEY = "landing-leads:staff-name";

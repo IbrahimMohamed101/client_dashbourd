@@ -14,7 +14,7 @@ const lead: WhatsAppLead = { name: "أحمد محمد", phone: "+966500000000", 
   mealsPerDay: 2, planSelectionStatus: "selected", content: "calculator|offer15", fulfillmentMethod: "delivery" };
 const noPlan = { ...lead, planSelectionStatus: "unselected" as const, daysCount: null, grams: null, mealsPerDay: null };
 beforeEach(() => window.localStorage.clear());
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it("repeats the customer's own plan and offer and ends with one question", () => {
   expect(leadMessage(lead, "سارة").text).toBe(["هلا أحمد 👋", "معك سارة من بيسك دايت، وصلنا طلبك 💚",
@@ -47,12 +47,17 @@ it("greets by a usable first name or by none", () => {
 });
 it("links only to a Saudi mobile and keeps the text intact", () => {
   const { text } = leadMessage(noPlan);
-  const link = leadWhatsAppLink(noPlan, text);
-  expect(new URL(link).pathname).toBe("/966500000000");
-  expect(new URL(link).searchParams.get("text")).toBe(text);
+  for (const [mobile, host] of [[false, "web.whatsapp.com"], [true, "api.whatsapp.com"]] as const) {
+    const link = new URL(leadWhatsAppLink(noPlan, text, mobile));
+    expect(link.host + link.pathname).toBe(host + "/send");
+    expect(link.searchParams.get("phone")).toBe("966500000000");
+    expect(link.searchParams.get("text")).toBe(text);
+  }
   expect(leadWhatsAppLink({ ...lead, phone: "+201000000000" }, text)).toBe("");
 });
-it("puts the staff name in the message and suggests saving the contact after opening WhatsApp", () => {
+it("puts the staff name in the message and suggests saving the contact after opening WhatsApp", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText } });
   state.data = { total: 1, page: 1, pageSize: 20, rows: [{ ...lead, _id: "qa", requestId: "qa", staffNote: "",
     marketingConsent: false, source: "", campaign: "", medium: "", referrerHost: "", location: "",
     createdAt: "2026-12-28T09:00:00Z" }] };
@@ -66,6 +71,8 @@ it("puts the staff name in the message and suggests saving the contact after ope
   link.addEventListener("click", event => event.preventDefault());
   fireEvent.click(link);
   expect(save.disabled).toBe(false);
+  expect(writeText).toHaveBeenCalledWith(screen.getByTestId("lead-message").textContent);
+  expect(await screen.findByText(/الرسالة اتنسخت.*حفظ المتابعة/)).toBeTruthy();
   expect((screen.getByLabelText("حالة المتابعة") as HTMLSelectElement).value).toBe("contacted");
   cleanup();
   render(<LandingLeadsPage />);

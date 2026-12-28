@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  hasPlanChoice, leadMessage, leadWhatsAppLink, readStaffName, requestedOffer, storeStaffName,
+  copyMessage, hasPlanChoice, leadMessage, leadWhatsAppLink, readStaffName, requestedOffer, storeStaffName,
 } from "./leadWhatsApp";
 
 const STATUS = {
@@ -131,10 +131,13 @@ function LeadCard({ lead, staffName }: { lead: Lead; staffName: string }) {
               href={whatsApp} target="_blank" rel="noopener noreferrer"
               onClick={() => {
                 // Opening WhatsApp does not prove it was sent, so staff still save the status themselves.
-                if (lead.status === "new" && status === "new") {
-                  setStatus("contacted");
-                  setFeedback("بعد ما تبعت الرسالة دوس «حفظ المتابعة».");
-                }
+                const first = lead.status === "new" && status === "new";
+                if (first) setStatus("contacted");
+                const save = first ? "بعد ما تبعت الرسالة دوس «حفظ المتابعة»." : "";
+                setFeedback(save);
+                void copyMessage(message.text).then(copied => {
+                  if (copied) setFeedback(`الرسالة اتنسخت: لو الإيموجي ظهرت غلط في واتساب، امسح النص والصقه. ${save}`.trim());
+                });
               }}>
               <MessageCircleIcon className="size-4" /> واتساب
             </a>
