@@ -153,7 +153,7 @@ it("clears invoice errors between customers and removes closed invoice cache", a
   release({ data: { data: null } });
 });
 
-it("uses server POS totals on 2026-11-08 and shows zero reconciliation when cash/network match", async () => {
+it("shows a POS_V2 day read-only, with cash, network and Moyasar and no input fields", async () => {
   const amountDigits = (halalas: number) => new Intl.NumberFormat("ar-SA", {
     minimumFractionDigits: 2, maximumFractionDigits: 2,
   }).format(halalas / 100);
@@ -162,6 +162,8 @@ it("uses server POS totals on 2026-11-08 and shows zero reconciliation when cash
     networkHalalas: 335240,
     appReceivableHalalas: 7600,
     totalHalalas: 493805,
+    moyasarHalalas: 162730,
+    grandTotalHalalas: 656535,
   };
   const view = {
     businessDate: "2026-11-08",
@@ -197,6 +199,7 @@ it("uses server POS totals on 2026-11-08 and shows zero reconciliation when cash
       subscriptions: {
         paymentCount: 2, cashHalalas: 120000, visaHalalas: 310000,
       },
+      online: { provider: "moyasar", paymentCount: 2, moyasarHalalas: 162730, byTypeHalalas: {} },
       expected,
     },
     reconciliation: {
@@ -218,7 +221,17 @@ it("uses server POS totals on 2026-11-08 and shows zero reconciliation when cash
   await waitFor(() => expect(api.get).toHaveBeenCalledWith(
     "/api/dashboard/daily-closings/2026-11-08"
   ));
-  const totals = await screen.findByLabelText("التوقعات والتسوية المالية");
+  // The day's intake, split by how the money arrived.
+  const money = await screen.findByLabelText("فلوس اليوم");
+  expect(money).toHaveTextContent(amountDigits(150965)); // cash
+  expect(money).toHaveTextContent(amountDigits(335240)); // network
+  expect(money).toHaveTextContent(amountDigits(162730)); // Moyasar
+  expect(money).toHaveTextContent(amountDigits(7600));   // owed by the apps
+  expect(money).toHaveTextContent(amountDigits(656535)); // everything together
+  // Cash + network + Moyasar: what is in hand or on its way to the bank.
+  expect(money).toHaveTextContent(amountDigits(648935));
+
+  const totals = screen.getByLabelText("التوقعات والتسوية المالية");
   expect(totals).toHaveTextContent(amountDigits(150965));
   expect(totals).toHaveTextContent(amountDigits(335240));
   expect(totals).toHaveTextContent(amountDigits(7600));
@@ -237,28 +250,39 @@ it("uses server POS totals on 2026-11-08 and shows zero reconciliation when cash
   expect(subscriptions).toHaveTextContent(amountDigits(120000));
   expect(subscriptions).toHaveTextContent(amountDigits(310000));
 
-  fireEvent.change(screen.getByLabelText("المدفوع كاش"), { target: { value: "1509.65" } });
-  fireEvent.change(screen.getByLabelText("المدفوع شبكة"), { target: { value: "3352.40" } });
-  const differenceLine = within(totals).getByText("الفرق").parentElement!;
-  expect(differenceLine).toHaveTextContent(amountDigits(0));
-  expect(within(totals).getByText("فرق الكاش (المعدود − المتوقع)").parentElement).toHaveTextContent(amountDigits(0));
-  expect(within(totals).getByText("فرق الشبكة (المعدود − المتوقع)").parentElement).toHaveTextContent(amountDigits(0));
-
-  // POS_V2 must never offer manual overrides for the three POS-managed channels.
-  expect(screen.queryByLabelText("مبيعات المطعم — يدوي")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("مبيعات هنجرستيشن — يدوي")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("مبيعات كيتا — يدوي")).not.toBeInTheDocument();
+  // The server owns every figure of a POS_V2 day and closes it at the cutoff,
+  // so the page must not offer a single thing to type — not the POS-managed
+  // channels, not the counted drawer, not the subscription count, not a reason.
+  for (const label of ["مبيعات المطعم — يدوي", "مبيعات هنجرستيشن — يدوي", "مبيعات كيتا — يدوي",
+    "المدفوع كاش", "المدفوع شبكة", "عدد الاشتراكات الجديدة المؤكد من الموظف",
+    "سبب الفرق أو الملاحظة (مطلوب)", "ملاحظات الموظف"]) {
+    expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+  }
+  expect(screen.queryByRole("button", { name: /حفظ مسودة/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /حفظ وإرسال/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /إضافة تطبيق توصيل/ })).not.toBeInTheDocument();
+  // Server review notes stay visible; they are just not editable here.
   expect(screen.getByLabelText("أسباب الفرق من السيرفر")).toHaveTextContent("فرق بين الكاش المعدود وكاش النظام");
   expect(screen.getByLabelText("أسباب الفرق من السيرفر")).toHaveTextContent("فرق بين الشبكة المعدودة والشبكة المسجلة");
-  expect(within(totals).getByText("الفرق").parentElement).toHaveTextContent(amountDigits(0));
-  fireEvent.change(screen.getByLabelText("المدفوع شبكة"), { target: { value: "3352.39" } });
-  const shortage = within(totals).getByText("الفرق").parentElement!;
-  expect(shortage).toHaveTextContent(amountDigits(1));
-  expect(shortage.textContent).toContain("-");
-  api.put.mockResolvedValue({ data: { data: view } });
-  fireEvent.click(screen.getByRole("button", { name: /حفظ مسودة/ }));
-  await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
-  expect(api.put.mock.calls[0][1].channels).toEqual({ other: [] });
+
+  // Printing asks the server for the sheet instead of reusing the page state.
+  api.get.mockResolvedValue({ data: { status: true, data: {
+    businessDate: "2026-11-08", currency: "SAR", status: "submitted",
+    closingVersion: "POS_V2", generatedBy: "system", automatic: true, frozen: true,
+    money: { cashHalala: 150965, networkHalala: 335240, moyasarHalala: 162730,
+      appReceivableHalala: 7600, counterTotalHalala: 493805, grandTotalHalala: 656535 },
+    pos: { invoiceCount: 13, refundCount: 2, grossHalalas: 68805, refundsHalalas: 5000,
+      netHalalas: 63805, vatHalalas: 0, channels: [] },
+    subscriptions: { paymentCount: 2, cashHalalas: 120000, visaHalalas: 310000, refundsHalala: 0 },
+    online: { provider: "moyasar", paymentCount: 2, moyasarHalalas: 162730, byTypeHalalas: {} },
+    afterClosing: null, reasonCodes: [], submittedAt: null, approvedAt: null,
+    printedAt: "2026-11-09T00:00:00.000Z",
+  } } });
+  fireEvent.click(screen.getByRole("button", { name: /اطبع فاتورة التقفيلة/ }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith(
+    "/api/dashboard/daily-closings/2026-11-08/receipt"
+  ));
+  expect(api.put).not.toHaveBeenCalled();
 });
 
 it("does not silently use old local totals when expectedTotals is absent", async () => {
@@ -282,7 +306,10 @@ it("does not silently use old local totals when expectedTotals is absent", async
   await waitFor(() => expect(screen.getAllByRole("alert").some(
     element => element.textContent?.includes("expectedTotals")
   )).toBe(true));
-  expect(screen.getByRole("button", { name: /حفظ وإرسال/ })).toBeDisabled();
+  // There is nothing to submit on a POS_V2 day, and with no server totals there
+  // is nothing to print either — the page must not offer a figure it does not have.
+  expect(screen.queryByRole("button", { name: /حفظ وإرسال/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /اطبع فاتورة التقفيلة/ })).toBeDisabled();
 });
 
 it("lets an admin switch the day to cashier invoices and then lists every channel", async () => {
