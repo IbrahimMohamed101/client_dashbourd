@@ -111,18 +111,30 @@ type Reconciliation = {
   localDifferenceHalala: number;
 };
 
+type BusinessDayBounds = {
+  businessDate: string; start: string; end: string; timezone: string; cutoff: string;
+};
+
 type ClosingView = ClosingValues & {
   businessDate: string; status: "new" | "draft" | "submitted" | "approved";
   closingVersion: ClosingVersion; calculationMode: string;
   requiresReason: boolean; reasonCodes: string[];
   automatic: Automatic; summary: Summary; expectedTotals: ServerExpectedTotals; reconciliation: Reconciliation;
-  posActivation?: { available: boolean; code: string | null; message: string | null };
-  posAfterClosing?: { invoiceCount: number; refundCount: number; netHalalas: number } | null;
+  posActivation?: { available: boolean; canActivate?: boolean; code: string | null; message: string | null };
+  posAfterClosing?: {
+    invoiceCount: number; refundCount: number; netHalalas: number;
+    subscriptionPaymentCount?: number; subscriptionHalalas?: number;
+  } | null;
+  businessDayBounds?: BusinessDayBounds;
+  businessDayEnded?: boolean;
+  currentBusinessDate?: string;
+  manualChannelConflicts?: string[];
   submittedAt: string | null; approvedAt: string | null;
   history: { actor: string; action: string; reason: string; at: string }[];
   returnedSnapshots?: { actor: string; reason: string; at: string; snapshot: { closingVersion: ClosingVersion; expectedTotals: ServerExpectedTotals } }[];
 };
 type ClosingResponse = { status: boolean; data: ClosingView };
+type BusinessDateResponse = { status: boolean; data: BusinessDayBounds };
 
 type FormState = {
   restaurant: string; hungerstation: string; keeta: string;
@@ -154,9 +166,17 @@ const reasonMessages: Record<string, string> = {
   SUBSCRIPTION_REFUNDS: "وجود مرتجعات اشتراكات",
   LEGACY_AMOUNT_DIFFERENCE: "فرق في مبالغ التقفيلة القديمة",
   LEGACY_RECONCILIATION_DIFFERENCE: "فرق تسوية التحصيل في التقفيلة القديمة",
+  BUSINESS_DAY_NOT_ENDED: "يوم العمل لسه ما خلصش؛ أي بيع بعد كده مش هيدخل التقفيلة",
+  MANUAL_CHANNEL_RECORDED_IN_POS: "قناة يدوية متسجلة أصلاً على الكاشير",
 };
 const closingReasonLabel = (code: string) =>
   reasonMessages[code] ?? "سبب مراجعة من السيرفر: " + code;
+const riyadhClock = (iso?: string) => {
+  const at = iso ? new Date(iso) : null;
+  return at && !Number.isNaN(at.getTime())
+    ? new Intl.DateTimeFormat("ar-EG", { timeZone: "Asia/Riyadh", dateStyle: "short", timeStyle: "short" }).format(at)
+    : "—";
+};
 const defaultForm: FormState = {
   restaurant: "0", hungerstation: "0", keeta: "0", other: [], cash: "0", card: "0",
   confirmedCount: "", discrepancyReason: "", notes: "",
@@ -206,9 +226,23 @@ function formatError(error: unknown) {
 function DailyClosingPage() {
   const { user } = useAuth();
   const canApprove = user?.role === "admin" || user?.role === "superadmin";
-  const [date, setDate] = useState(getTodayKSADate());
+  // After midnight the Riyadh calendar date and the server's business date are
+  // different days, and the browser's date opens an empty one. The server owns
+  // the business date; the calendar date is only a fallback until it arrives.
+  const businessDateQuery = useQuery({
+    queryKey: ["daily-cash-closing-business-date"],
+    queryFn: async () =>
+      (await api.get<BusinessDateResponse>("/api/dashboard/daily-closings/current-business-date")).data.data,
+    refetchOnWindowFocus: false,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const serverBusinessDate = businessDateQuery.data?.businessDate;
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const date = pickedDate ?? serverBusinessDate ?? getTodayKSADate();
   const [formDraft, setForm] = useState<FormState>(defaultForm);
   const [returnReason, setReturnReason] = useState("");
+  const [cutoffDraft, setCutoffDraft] = useState("");
   const [edited, setEdited] = useState(false);
   const [showPayments, setShowPayments] = useState(false);
   const [countCorrectionChoice, setShowCountCorrection] = useState<boolean | null>(null);
@@ -220,6 +254,9 @@ function DailyClosingPage() {
     queryFn: async () => (await api.get<ClosingResponse>(`/api/dashboard/daily-closings/${date}`)).data.data,
     refetchOnWindowFocus: false,
     retry: false,
+    // Never fetch the browser's date first and then correct it: the cashier
+    // would see an empty day and could save a closing against it.
+    enabled: Boolean(pickedDate) || !businessDateQuery.isPending,
   });
   const view = query.data;
   const locked = view?.status === "submitted" || view?.status === "approved";
@@ -248,7 +285,7 @@ function DailyClosingPage() {
     if (!nextDate || nextDate === date) return;
     if (edited && !window.confirm("فيه تعديلات لسه متحفظتش. عايز تغير التاريخ وتلغي التعديلات؟")) return;
     setEdited(false);
-    setDate(nextDate);
+    setPickedDate(nextDate);
     setForm(defaultForm);
     setShowPayments(false);
     setShowCountCorrection(null);
@@ -262,6 +299,20 @@ function DailyClosingPage() {
       setEdited(false);
       toast.success("اتفعّل التقفيل التلقائي من فواتير الكاشير");
       return queryClient.invalidateQueries({ queryKey: ["daily-cash-closing"] });
+    },
+    onError: (e) => toast.error(formatError(e)),
+  });
+  // The restaurant sells past midnight, so the end of the business day has to be
+  // movable. The server only ever applies it from the next business date.
+  const changeCutoff = useMutation({
+    mutationFn: async (cutoff: string) => (await api.post<{
+      status: boolean;
+      data: { previousCutoff: string; newCutoff: string; effectiveFrom: string };
+    }>("/api/dashboard/daily-closings/business-day-cutoff", { cutoff })).data.data,
+    onSuccess: (result) => {
+      toast.success(`نهاية يوم العمل بقت ${result.newCutoff} ابتداءً من ${result.effectiveFrom}`);
+      return queryClient.invalidateQueries({ queryKey: ["daily-cash-closing"] })
+        .then(() => queryClient.invalidateQueries({ queryKey: ["daily-cash-closing-business-date"] }));
     },
     onError: (e) => toast.error(formatError(e)),
   });
@@ -331,6 +382,9 @@ function DailyClosingPage() {
     .sort(([left], [right]) => left.localeCompare(right, "ar"));
   const count = form.confirmedCount.trim() ? Number(form.confirmedCount) : automatic?.count ?? 0;
   const countDiff = count - (automatic?.count ?? 0);
+  const bounds = view?.businessDayBounds ?? (date === serverBusinessDate ? businessDateQuery.data : undefined);
+  const businessDayEnded = view?.businessDayEnded ?? true;
+  const manualConflicts = view?.manualChannelConflicts ?? [];
   const status = view?.status || "new";
   const statusLabels = { new: "لم تُحفظ", draft: "مسودة محفوظة", submitted: "بانتظار اعتماد المدير", approved: "معتمدة" };
   // The mandatory-reason decision belongs exclusively to the backend.
@@ -391,7 +445,36 @@ function DailyClosingPage() {
             تحديث البيانات
           </Button>
           {edited && <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">تعديلات غير محفوظة</span>}
+          {serverBusinessDate && date !== serverBusinessDate && <Button variant="ghost" className="h-11 rounded-xl text-xs"
+            disabled={action.isPending} onClick={() => changeDate(serverBusinessDate)}>
+            ارجع ليوم العمل الحالي (<bdi>{serverBusinessDate}</bdi>)
+          </Button>}
         </div>
+        {bounds && <p className="mt-3 text-xs leading-6 text-muted-foreground">
+          يوم العمل ده بيبدأ <bdi>{riyadhClock(bounds.start)}</bdi> وبيخلص <bdi>{riyadhClock(bounds.end)}</bdi>
+          {" "}(بتوقيت السعودية، نهاية اليوم <bdi>{bounds.cutoff}</bdi>).
+          {serverBusinessDate && <> يوم العمل الحالي على السيرفر: <bdi>{serverBusinessDate}</bdi>.</>}
+        </p>}
+        {canApprove && <div className="mt-3 flex flex-wrap items-end gap-3 border-t border-border/50 pt-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="business-cutoff" className="text-xs text-muted-foreground">نهاية يوم العمل (المدير فقط)</Label>
+            <Input id="business-cutoff" dir="ltr" type="time" step={60} className="h-10 w-32 rounded-xl bg-background"
+              disabled={changeCutoff.isPending} defaultValue={bounds?.cutoff ?? "00:00"}
+              onBlur={e => setCutoffDraft(e.target.value)} onChange={e => setCutoffDraft(e.target.value)} />
+          </div>
+          <Button variant="outline" className="h-10 rounded-xl bg-background"
+            disabled={changeCutoff.isPending || !cutoffDraft || cutoffDraft === bounds?.cutoff}
+            onClick={() => {
+              if (window.confirm(`تغيير نهاية يوم العمل لـ ${cutoffDraft}؟ هيبدأ من يوم العمل اللي بعد كده، والأيام اللي فاتت مش هتتغير.`)) {
+                changeCutoff.mutate(cutoffDraft);
+              }
+            }}>
+            {changeCutoff.isPending ? "جارٍ الحفظ..." : "تغيير نهاية اليوم"}
+          </Button>
+          <p className="text-xs leading-5 text-muted-foreground">
+            لو المطعم بيبيع لحد الفجر، خلّي نهاية اليوم بعد آخر بيعة (مثلاً 06:00) علشان الليلة كلها تتحسب على يوم واحد.
+          </p>
+        </div>}
       </header>
 
       {query.isLoading
@@ -413,12 +496,23 @@ function DailyClosingPage() {
                   {activate.isPending ? "جارٍ التفعيل..." : "تفعيل التقفيل التلقائي"}
                 </Button>
               </div>}
-              {view.posActivation?.code === "POS_CLOSING_SAVED_CLOSING_EXISTS" && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
-                مينفعش التقفيل التلقائي يبدأ من اليوم ده: {view.posActivation.message}
+              {view.posActivation && !view.posActivation.available && <div role="alert" className="space-y-1 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
+                <p className="font-semibold">التقفيل التلقائي مش متفعّل؛ فلوس الكاشير مش داخلة في حساب التقفيلة دي.</p>
+                {view.posActivation.message && <p>مينفعش يتفعّل من اليوم ده: {view.posActivation.message}</p>}
+                {!view.posActivation.canActivate && <p>المدير لازم يفعّله من صفحة التقفيلة على يوم لسه مفيهوش تقفيلة محفوظة.</p>}
               </div>}
+              {!businessDayEnded && <div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>يوم العمل ده لسه مخلصش{bounds ? <> (بيخلص <bdi>{riyadhClock(bounds.end)}</bdi>)</> : null}. أي بيع بعد ما تبعت التقفيلة مش هيدخل فيها؛ استنى لحد ما اليوم يخلص، أو اكتب سبب الإرسال بدري.</span>
+              </div>}
+              {manualConflicts.length > 0 && errorNotice(`«${manualConflicts.join("، ")}» متسجلة أصلاً على الكاشير ومحسوبة من فواتيرها؛ امسحها من القنوات اليدوية قبل الإرسال.`)}
               {view.posAfterClosing && <div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <span>بعد إرسال التقفيلة اتسجّل على نفس اليوم {view.posAfterClosing.invoiceCount} فاتورة و{view.posAfterClosing.refundCount} مرتجع بصافي <bdi>{moneySar(view.posAfterClosing.netHalalas)}</bdi>، ومش محسوبين هنا.{status === "submitted" ? " رجّع التقفيلة للتعديل وابعتها تاني علشان يدخلوا." : ""}</span>
+                <span>بعد إرسال التقفيلة اتسجّل على نفس اليوم {view.posAfterClosing.invoiceCount} فاتورة و{view.posAfterClosing.refundCount} مرتجع بصافي <bdi>{moneySar(view.posAfterClosing.netHalalas)}</bdi>، ومش محسوبين هنا.
+                {(view.posAfterClosing.subscriptionPaymentCount ?? 0) !== 0 || (view.posAfterClosing.subscriptionHalalas ?? 0) !== 0
+                  ? <> كمان {view.posAfterClosing.subscriptionPaymentCount ?? 0} دفعة اشتراك بمبلغ <bdi>{moneySar(view.posAfterClosing.subscriptionHalalas ?? 0)}</bdi>.</>
+                  : null}
+                {status === "submitted" ? " رجّع التقفيلة للتعديل وابعتها تاني علشان يدخلوا." : ""}</span>
               </div>}
               <section aria-label="ملخص التقفيلة" className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
@@ -867,10 +961,13 @@ function DailyClosingPage() {
                       }}>
                       <Save className="size-4" aria-hidden="true" /> حفظ مسودة
                     </Button>
-                    <Button className="h-11 flex-1 rounded-xl sm:flex-initial" disabled={action.isPending || !hasServerTotals}
+                    <Button className="h-11 flex-1 rounded-xl sm:flex-initial"
+                      disabled={action.isPending || !hasServerTotals || manualConflicts.length > 0}
                       onClick={() => {
                         try {
                           parseForm(form, view?.closingVersion ?? "LEGACY_V1");
+                          if (!businessDayEnded && !window.confirm(
+                            "يوم العمل لسه مخلصش. أي بيع بعد كده مش هيدخل التقفيلة دي. تكمّل إرسال؟")) return;
                           // The backend validates the saved counted inputs and returns the final reason codes.
                           action.mutate("submit");
                         } catch (e) { toast.error(formatError(e)); }
