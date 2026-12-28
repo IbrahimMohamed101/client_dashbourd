@@ -9,11 +9,18 @@ export type PosFinanceLineInput = {
   discount?: PosDiscount;
   addons: { productId: string; quantity: number; discount?: PosDiscount }[];
 };
+/** The server applies the benefit; the client only names the member and what it showed. */
+export type PosStaffRequest = { memberId: string; discountPercent: number; freeMealItemIndex: number | null };
+export type PosStaffRecord = {
+  memberId: string; code: string; name: string; discountPercent: number;
+  freeMeal: { lineId: string; name: string; variantLabel: string; valueHalalas: number } | null;
+};
 export type PosFinanceQuoteRequest = {
   revision: number;
   channel: Channel;
   items: PosFinanceLineInput[];
   invoiceDiscount?: PosDiscount;
+  staff?: PosStaffRequest;
 };
 export type PosFinanceLine = {
   id: string;
@@ -54,6 +61,7 @@ export type PosFinanceQuote = {
   invoiceDiscount: PosDiscount;
   kind: "STAGING_TEST_NON_TAX";
   note: string;
+  staff?: PosStaffRecord;
 };
 export type PosSaleIntent = PosFinanceQuoteRequest & {
   serviceMode?: "restaurant" | "dine-in" | "takeaway" | "delivery";
@@ -95,6 +103,8 @@ export type PosInvoice = {
   };
   externalOrderNumber: string | null;
   appPaymentStatus: "paid" | "cash" | null;
+  /** Staff sales only; frozen at the time of sale. */
+  staff?: PosStaffRecord;
 };
 export type PosRefund = {
   _id: string;

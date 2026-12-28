@@ -57,7 +57,9 @@ export function PosFinancialCheckout({
   // Left empty, the customer handed over exactly the cash part.
   const splitReceived = splitReceivedText.trim() === "" ? cashPart : parseHalalas(splitReceivedText);
   const allowedSplit = splitComplete && splitReceived !== null && splitReceived >= cashPart;
-  const allowed = !busy && (!restaurant || method === "network"
+  // Only the free staff meal in the cart: nothing to collect, so no method to ask for.
+  const nothingDue = restaurant && Boolean(request.staff) && quote.totals.grossHalalas === 0;
+  const allowed = !busy && (!restaurant || nothingDue || method === "network"
     || (method === "cash" && allowedCash) || (method === "split" && allowedSplit));
 
   /** Typing either part fills in the other one with what remains. */
@@ -144,10 +146,12 @@ export function PosFinancialCheckout({
   }
   async function confirm() {
     if (!allowed || inFlight.current || menuConflict) return;
-    if (restaurant && method === null) return;
+    if (restaurant && !nothingDue && method === null) return;
     const body: PosSaleIntent = restaurant ? {
       ...request,
-      tender: method === "cash"
+      tender: nothingDue
+        ? { method: "cash", receivedHalalas: 0 }
+        : method === "cash"
         ? { method: "cash", receivedHalalas: received! }
         : method === "split"
           ? { method: "split", networkHalalas: networkPart!, receivedHalalas: splitReceived! }
@@ -225,6 +229,7 @@ export function PosFinancialCheckout({
   const change = allowedCash ? received! - due : null;
   const confirmLabel = busy ? "جاري إصدار الفاتورة…" : locked
     ? "إعادة المحاولة"
+    : nothingDue ? "تسجيل الوجبة المجانية"
     : !restaurant ? `سجّل الطلب على ${channelName}`
       : method === null ? "اختار كاش أو شبكة أولًا"
       : method === "cash" ? `تأكيد استلام الكاش · ${formatPreviewAmount(due)}`
@@ -243,6 +248,7 @@ export function PosFinancialCheckout({
               style={request.channel === "restaurant" ? undefined : channelAccentStyle(request.channel)}>
               {channelName}</b>
             <span>{quote.lines.filter(line => !line.parentLineId).reduce((n, line) => n + line.quantity, 0)} صنف</span>
+            {quote.staff && <span>· للموظف <b className="text-foreground">{quote.staff.name}</b></span>}
             {!restaurant && <span>· رقم الطلب: {externalOrderNumber || "غير محدد"}</span>}
           </DialogDescription>
         </DialogHeader>
@@ -255,7 +261,11 @@ export function PosFinancialCheckout({
             <span className="text-base font-bold">المطلوب</span>
             <strong className="text-4xl leading-none font-extrabold tabular-nums">{formatPreviewAmount(due)}</strong>
           </div>
-          {restaurant ? (
+          {nothingDue ? (
+            <p className="rounded-lg border bg-muted/50 p-3">
+              وجبة {quote.staff?.name} المجانية النهارده. مفيش مبلغ يتحصّل.
+            </p>
+          ) : restaurant ? (
             <fieldset className="space-y-3">
               <legend className="mb-2 font-semibold">طريقة الدفع <span className="font-normal text-muted-foreground">— لازم تختار</span></legend>
               <span className="sr-only">{isTaxInvoice ? "وسيلة الدفع" : "وسيلة الدفع (تسجيل Staging فقط)"}</span>

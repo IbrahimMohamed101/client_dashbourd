@@ -11,7 +11,7 @@ const GROUPS = [
   { title: "المالية", paths: ["/payments", "/accounting", "/subscription-audit", "/promo-codes"] },
   { title: "العملاء والتقارير", paths: ["/customer-management", "/retention-reports", "/users", "/landing-leads", "/subscriptions"] },
   { title: "المنتجات والخدمات", paths: ["/pos/menu", "/menu", "/packages", "/premium-meals", "/addons", "/zones"] },
-  { title: "الإدارة", paths: ["/dashboard-users"] },
+  { title: "الإدارة", paths: ["/restaurant-staff", "/dashboard-users"] },
 ] as const;
 
 export function NavMain({ items }: { items: NavItem[] }) {

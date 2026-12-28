@@ -1,6 +1,7 @@
 export const routeTranslations: Record<string, string> = {
   dashboard: "لوحة التحكم",
   pos: "نقطة البيع",
+  "restaurant-staff": "موظفو المطعم",
   "daily-closing": "التقفيلة اليومية",
   "manual-deduction": "خصم الوجبات",
   "landing-leads": "طلبات الاشتراك من الموقع",

@@ -15,8 +15,10 @@ import {
   type PosInvoice, type PosRefund, type PosRefundRequest,
 } from "./financialApi";
 
-export function PosRefundDialog({ invoice, operatorId, onClose, onRecorded }: {
+export function PosRefundDialog({ invoice, operatorId, canReturnStaffMeal = false, onClose, onRecorded }: {
   invoice: PosInvoice;
+  /** Cancelling a free staff meal gives it back for the day; managers only. */
+  canReturnStaffMeal?: boolean;
   operatorId?: string | null;
   onClose: () => void;
   onRecorded: (refund: PosRefund) => void;
@@ -200,7 +202,8 @@ export function PosRefundDialog({ invoice, operatorId, onClose, onRecorded }: {
             <div className="space-y-2">
               <h3 className="font-semibold">اختر كمية المرتجع لكل سطر</h3>
               {invoice.lines.map(line => {
-                const allowed = remaining(line.id, line.quantity);
+                const staffMeal = invoice.staff?.freeMeal?.lineId === line.id;
+                const allowed = staffMeal && !canReturnStaffMeal ? 0 : remaining(line.id, line.quantity);
                 return (
                   <div key={line.id} className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-2 rounded-lg border p-3">
                     <div className="min-w-0">
@@ -208,6 +211,10 @@ export function PosRefundDialog({ invoice, operatorId, onClose, onRecorded }: {
                       <p className="text-xs text-muted-foreground">
                         المتبقي {allowed} من {line.quantity} · قيمة السطر الأصلية {formatPreviewAmount(line.grossHalalas)}
                       </p>
+                      {staffMeal && <p className="text-xs font-medium text-primary">
+                        {canReturnStaffMeal ? "وجبة موظف مجانية — مرتجعها بيرجّعله وجبة اليوم."
+                          : "وجبة موظف مجانية — إلغاؤها للمدير بس."}
+                      </p>}
                     </div>
                     <Input type="number" aria-label={"كمية مرتجع " + line.name}
                       min={0} max={allowed} step={1} inputMode="numeric"
