@@ -360,6 +360,19 @@ function DailyClosingPage() {
     },
     onError: (e) => toast.error(formatError(e)),
   });
+  // Closes a day the scheduler could not close at the time — the server was
+  // down, or POS_V2 was activated after the day had already ended. Same
+  // calculation, so the result is identical to a scheduled closing.
+  const autoClose = useMutation({
+    mutationFn: async () => (await api.post<ClosingResponse>(
+      `/api/dashboard/daily-closings/${date}/auto-close`, {})).data.data,
+    onSuccess: (value) => {
+      queryClient.setQueryData(key, value);
+      setEdited(false);
+      toast.success("اتقفل اليوم من فواتير الكاشير والمدفوعات");
+    },
+    onError: (e) => toast.error(formatError(e)),
+  });
   // Printing fetches the sheet fresh instead of reusing the page state, so a
   // locked closing always prints its own frozen snapshot.
   const printReceipt = useMutation({
@@ -1077,13 +1090,29 @@ function DailyClosingPage() {
                 التقفيلة معتمدة ومقفلة. أي تصحيح مالي بعد الاعتماد يحتاج إجراء إداري منفصل.
               </div>}
 
-              {serverOwned && !locked && <div className="flex items-start gap-2 rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm">
-                <ClipboardCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                <span>
-                  التقفيلة بتتعمل لوحدها مع نهاية يوم العمل
-                  {bounds ? <> الساعة <bdi>{bounds.cutoff}</bdi></> : null} بتوقيت السعودية،
-                  من فواتير الكاشير والمدفوعات المسجلة. مفيش حاجة محتاجة تتكتب، وتقدر تطبع الفاتورة في أي وقت.
-                </span>
+              {serverOwned && !locked && <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2">
+                  <ClipboardCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span>
+                    التقفيلة بتتعمل لوحدها مع نهاية يوم العمل
+                    {bounds ? <> الساعة <bdi>{bounds.cutoff}</bdi></> : null} بتوقيت السعودية،
+                    من فواتير الكاشير والمدفوعات المسجلة. مفيش حاجة محتاجة تتكتب، وتقدر تطبع الفاتورة في أي وقت.
+                    {canApprove && businessDayEnded
+                      ? " اليوم ده خلص ولسه متقفلش — اقفله دلوقتي بنفس الحساب."
+                      : ""}
+                  </span>
+                </div>
+                {/* Recovery only: the day already ended and the scheduler did not
+                    close it, usually because POS_V2 was activated afterwards. */}
+                {canApprove && businessDayEnded && <Button className="h-11 shrink-0 rounded-xl"
+                  disabled={autoClose.isPending || action.isPending}
+                  onClick={() => {
+                    if (window.confirm(`اقفل يوم ${date} دلوقتي من فواتير الكاشير والمدفوعات؟`)) {
+                      autoClose.mutate();
+                    }
+                  }}>
+                  {autoClose.isPending ? "جارٍ القفل..." : "اقفل اليوم ده دلوقتي"}
+                </Button>}
               </div>}
               {!locked && !serverOwned && <div className="sticky bottom-3 z-20 rounded-2xl border border-border/70 bg-background/95 p-3 shadow-lg shadow-black/10 backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
