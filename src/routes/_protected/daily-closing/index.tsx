@@ -90,6 +90,8 @@ type ServerExpectedTotals = {
     appRefundCashHalalas?: number;
     appRefundNetworkHalalas?: number;
     channels?: ChannelRow[];
+    staff?: { invoiceCount: number; paidHalalas: number; discountHalalas: number;
+      mealCount: number; mealValueHalalas: number };
     unresolvedRefundInvoiceCount: number;
   };
   subscriptions: { paymentCount: number; cashHalalas: number; visaHalalas: number };
@@ -481,6 +483,16 @@ function DailyClosingPage() {
                       </table>
                       {!isPosV2 && <p className="border-t px-4 py-2 text-xs text-muted-foreground">للمراجعة فقط: المسجّل على الكاشير، ومش داخل في حساب التقفيلة اليدوية.</p>}
                     </div>}
+                    {pos?.staff && <section aria-label="موظفو المطعم" className="space-y-3 rounded-2xl border border-border/70 p-4">
+                      <h3 className="text-sm font-semibold">موظفو المطعم</h3>
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        <Value label="وجبات مجانية" value={String(pos.staff.mealCount)} />
+                        <Value label="قيمتها بالمنيو" value={moneySar(pos.staff.mealValueHalalas)} />
+                        <Value label="خصم الموظفين" value={moneySar(pos.staff.discountHalalas)} />
+                        <Value label="دفعوه فعلًا" value={moneySar(pos.staff.paidHalalas)} />
+                      </div>
+                      <p className="text-xs text-muted-foreground">اللي دفعوه داخل في مبيعات المطعم. الوجبات المجانية والخصم للمعلومة بس، ومش بيعملوا عجز.</p>
+                    </section>}
                     {isPosV2 && <div aria-label="مستحقات التطبيقات من POS" className="space-y-3 rounded-2xl border border-border/70 p-4">
                       <h3 className="text-sm font-semibold">مستحقات كل تطبيق — من فواتير الكاشير</h3>
                       {appChannels.length ? appChannels.map(([channel, amount]) =>

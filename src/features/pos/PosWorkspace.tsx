@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Banknote, BellRing, Check, Loader2, Minus, Plus, Search, ShoppingBasket, Smartphone, Pencil, Tag, Trash2, Undo2, X } from "lucide-react";
+import { Banknote, BellRing, Check, Loader2, Minus, Plus, Search, ShoppingBasket, Smartphone, Pencil, Tag, Trash2, Undo2, UserRound, Utensils, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -27,6 +27,8 @@ import { fetchPosQuote, type PosQuote } from "./quoteApi";
 import { validatePosCheckoutReview } from "./checkoutReview";
 import { PosFinancialCheckout } from "./PosFinancialCheckout";
 import { PosInvoiceReceipt } from "./PosInvoiceReceipt";
+import { PosStaffPicker } from "./PosStaffPicker";
+import { staffMealAvailable, staffMealStatus, type StaffPick } from "./staffApi";
 import { PosDiscountEditor } from "./PosDiscountEditor";
 import { readAutoPrint } from "./posPrintSettings";
 import { computeBestSellers, rememberIssuedSale, useRecentInvoices } from "./posBestSellers";
@@ -291,6 +293,9 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   const [issuedInvoice, setIssuedInvoice] = useState<(PosInvoice & { autoPrint: boolean }) | null>(null);
   const [openDiscounts, setOpenDiscounts] = useState<Record<string, boolean>>({});
   const [invoiceDiscountOpen, setInvoiceDiscountOpen] = useState(false);
+  const [staffPick, setStaffPick] = useState<StaffPick | null>(null);
+  const [staffMealLineId, setStaffMealLineId] = useState<string | null>(null);
+  const [staffPickerOpen, setStaffPickerOpen] = useState(false);
   const [flashProductId, setFlashProductId] = useState<string | null>(null);
   const [salesSeen, setSalesSeen] = useState(0);
   // Tell the cashier when a newer menu is published while this screen is
@@ -393,14 +398,23 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   const currentQuoteError = quoteFailure?.key === quoteKey ? quoteFailure.message : null;
   const quoteValidationError = currentQuote ? validatePosCheckoutReview(quoteRequest, currentQuote) : null;
   const invoiceDiscount = toPosDiscount(invoiceDiscountInput);
-  const financeItems = cart.map((line) => ({
-    productId: line.product.id, variantId: line.variant.id, quantity: line.quantity,
-    discount: toPosDiscount(lineDiscountInputs[line.id] ?? null),
-    addons: line.addons.map(addon => ({
-      productId: addon.id, quantity: addon.quantity ?? 1,
-      discount: toPosDiscount(lineDiscountInputs[line.id + ":" + addon.id] ?? null),
-    })),
-  }));
+  // Staff benefits exist on the restaurant channel only.
+  const staff = channel === "restaurant" ? staffPick : null;
+  const staffMealLine = staff && staffMealAvailable(staff)
+    ? cart.find(line => line.id === staffMealLineId) : undefined;
+  const financeItems = cart.flatMap((line) => {
+    const item = {
+      productId: line.product.id, variantId: line.variant.id, quantity: line.quantity,
+      discount: toPosDiscount(lineDiscountInputs[line.id] ?? null),
+      addons: line.addons.map(addon => ({
+        productId: addon.id, quantity: addon.quantity ?? 1,
+        discount: toPosDiscount(lineDiscountInputs[line.id + ":" + addon.id] ?? null),
+      })),
+    };
+    // The free meal is one piece; the rest of the same line stays paid.
+    return line === staffMealLine && line.quantity > 1
+      ? [{ ...item, quantity: 1 }, { ...item, quantity: line.quantity - 1 }] : [item];
+  });
   const invalidDiscount = invoiceDiscount === undefined || financeItems.some(line =>
     line.discount === undefined || line.addons.some(addon => addon.discount === undefined));
   const financeRequest: PosFinanceQuoteRequest = {
@@ -410,6 +424,9 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
       ...line, discount: line.discount ?? null,
       addons: line.addons.map(addon => ({ ...addon, discount: addon.discount ?? null })),
     })),
+    // Lines before the meal are never split, so its cart index is its item index.
+    ...(staff ? { staff: { memberId: staff.id, discountPercent: staff.discountPercent,
+      freeMealItemIndex: staffMealLine ? cart.indexOf(staffMealLine) : null } } : {}),
   };
   const financeKey = JSON.stringify(financeRequest);
   const currentFinanceQuote = financeReview?.key === financeKey ? financeReview.data : null;
@@ -687,6 +704,21 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
   // Only the server-confirmed amount is ever shown as الإجمالي.
   const shownTotal = serverTotals ? serverTotals.grossHalalas : null;
 
+  function pickStaff(member: StaffPick) {
+    // The member's discount replaces anything typed by hand.
+    setLineDiscountInputs({});
+    setInvoiceDiscountInput(null);
+    setInvoiceDiscountOpen(false);
+    setOpenDiscounts({});
+    setStaffPick(member);
+    setStaffMealLineId(null);
+    setStaffPickerOpen(false);
+  }
+  function clearStaff() {
+    setStaffPick(null);
+    setStaffMealLineId(null);
+  }
+
   function openCheckout() {
     if (!canPay) return;
     setCheckoutOpen(true);
@@ -952,17 +984,43 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
             >
               {itemCount}
             </span>
-            {cart.length > 0 && (
-              <Button
-                type="button"
-                variant="ghost"
-                className="ms-auto min-h-11 text-muted-foreground"
-                onClick={() => removeWithUndo([])}
-              >
-                مسح السلة
-              </Button>
-            )}
+            <div className="ms-auto flex items-center gap-1">
+              {restaurantChannel && !staff && !staleCart && (
+                <Button type="button" variant="outline" className="min-h-11 gap-2"
+                  onClick={() => setStaffPickerOpen(true)}>
+                  <UserRound aria-hidden="true" className="size-4" /> موظف
+                </Button>
+              )}
+              {cart.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="min-h-11 text-muted-foreground"
+                  onClick={() => { removeWithUndo([]); clearStaff(); }}
+                >
+                  مسح السلة
+                </Button>
+              )}
+            </div>
           </div>
+          {staff && (
+            <div role="status" aria-label="بيع لموظف"
+              className="mx-3 mb-1 flex shrink-0 items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 py-1 ps-3 pe-1">
+              <UserRound aria-hidden="true" className="size-5 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1">
+                <p className="font-bold break-words">{staff.name} · خصم {staff.discountPercent}%</p>
+                <p className="text-xs">
+                  {staffMealLine ? `وجبته المجانية: ${staffMealLine.product.name}`
+                    : staffMealStatus(staff) + (staffMealAvailable(staff) && cart.length > 0
+                      ? " — دوس «وجبته المجانية» على الصنف" : "")}
+                </p>
+              </div>
+              <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0"
+                aria-label="إلغاء بيع الموظف" title="رجّعه بيع عادي" onClick={clearStaff}>
+                <X aria-hidden="true" />
+              </Button>
+            </div>
+          )}
           <div ref={cartScrollRef} className="min-h-0 flex-1 overflow-auto overscroll-contain px-3">
             {undoState && !staleCart && (
               <div role="status" className="my-2 flex items-center justify-between gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm">
@@ -1049,6 +1107,18 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
                               <Tag aria-hidden="true" className="size-3" /> عليه خصم
                             </p>
                           )}
+                          {staff && staffMealAvailable(staff) && !staleCart && (
+                            <Button type="button" variant={line === staffMealLine ? "secondary" : "outline"}
+                              className={"mt-1 min-h-11 gap-2 text-xs " + (line === staffMealLine
+                                ? "border-primary bg-primary/10 font-bold text-foreground" : "")}
+                              aria-pressed={line === staffMealLine} aria-label={`وجبته المجانية: ${name}`}
+                              onClick={() => setStaffMealLineId(line === staffMealLine ? null : line.id)}>
+                              {line === staffMealLine
+                                ? <Check aria-hidden="true" className="size-4 text-primary" />
+                                : <Utensils aria-hidden="true" className="size-4" />}
+                              وجبته المجانية{line === staffMealLine && line.quantity > 1 ? " (واحدة بس)" : ""}
+                            </Button>
+                          )}
                         </div>
                         <span className="shrink-0 font-semibold tabular-nums">
                           {price === null
@@ -1093,7 +1163,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
                               <Pencil aria-hidden="true" className="size-4" />
                             </Button>
                           )}
-                          {!staleCart && (
+                          {!staleCart && !staff && (
                             <Button type="button" size="icon"
                               variant={discountOpen || lineHasDiscount ? "secondary" : "ghost"}
                               className="size-11"
@@ -1110,7 +1180,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
                           </Button>
                         </div>
                       </div>
-                      {!staleCart && discountOpen && (
+                      {!staleCart && !staff && discountOpen && (
                         <div className="grid gap-1">
                           <PosDiscountEditor label={"خصم الصنف " + name}
                             value={lineDiscountInputs[line.id] ?? null}
@@ -1132,7 +1202,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
                 })}
               </ul>
             )}
-            {!staleCart && cart.length > 0 && (
+            {!staleCart && !staff && cart.length > 0 && (
               invoiceDiscountOpen || invoiceDiscountInput !== null ? (
                 <div className="my-2">
                   <PosDiscountEditor label="خصم الفاتورة" value={invoiceDiscountInput}
@@ -1233,6 +1303,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
             setInvoiceDiscountInput(null);
             setInvoiceDiscountOpen(false);
             setOpenDiscounts({});
+            clearStaff();
             setQuoteReview(null);
             setQuoteFailure(null);
             setFinanceReview(null);
@@ -1242,6 +1313,7 @@ export function PosWorkspace({ catalog, operatorName = "موظف", navigation, o
           }}
         />
       )}
+      {staffPickerOpen && <PosStaffPicker onClose={() => setStaffPickerOpen(false)} onPick={pickStaff} />}
       {issuedInvoice && <PosInvoiceReceipt invoice={issuedInvoice} channels={catalog.channels} justIssued
         autoPrint={issuedInvoice.autoPrint}
         onClose={() => { setIssuedInvoice(null); window.setTimeout(() => searchRef.current?.focus(), 0); }} />}

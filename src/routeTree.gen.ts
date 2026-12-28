@@ -18,6 +18,7 @@ import { Route as ProtectedSubscriptionsIndexRouteImport } from './routes/_prote
 import { Route as ProtectedSubscriptionAuditIndexRouteImport } from './routes/_protected/subscription-audit/index'
 import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
 import { Route as ProtectedRetentionReportsIndexRouteImport } from './routes/_protected/retention-reports/index'
+import { Route as ProtectedRestaurantStaffIndexRouteImport } from './routes/_protected/restaurant-staff/index'
 import { Route as ProtectedRestaurantHoursIndexRouteImport } from './routes/_protected/restaurant-hours/index'
 import { Route as ProtectedPromoCodesIndexRouteImport } from './routes/_protected/promo-codes/index'
 import { Route as ProtectedProfileIndexRouteImport } from './routes/_protected/profile/index'
@@ -103,6 +104,12 @@ const ProtectedRetentionReportsIndexRoute =
   ProtectedRetentionReportsIndexRouteImport.update({
     id: '/retention-reports/',
     path: '/retention-reports/',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
+const ProtectedRestaurantStaffIndexRoute =
+  ProtectedRestaurantStaffIndexRouteImport.update({
+    id: '/restaurant-staff/',
+    path: '/restaurant-staff/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
 const ProtectedRestaurantHoursIndexRoute =
@@ -358,6 +365,7 @@ export interface FileRoutesByFullPath {
   '/profile/': typeof ProtectedProfileIndexRoute
   '/promo-codes/': typeof ProtectedPromoCodesIndexRoute
   '/restaurant-hours/': typeof ProtectedRestaurantHoursIndexRoute
+  '/restaurant-staff/': typeof ProtectedRestaurantStaffIndexRoute
   '/retention-reports/': typeof ProtectedRetentionReportsIndexRoute
   '/settings/': typeof ProtectedSettingsIndexRoute
   '/subscription-audit/': typeof ProtectedSubscriptionAuditIndexRoute
@@ -407,6 +415,7 @@ export interface FileRoutesByTo {
   '/profile': typeof ProtectedProfileIndexRoute
   '/promo-codes': typeof ProtectedPromoCodesIndexRoute
   '/restaurant-hours': typeof ProtectedRestaurantHoursIndexRoute
+  '/restaurant-staff': typeof ProtectedRestaurantStaffIndexRoute
   '/retention-reports': typeof ProtectedRetentionReportsIndexRoute
   '/settings': typeof ProtectedSettingsIndexRoute
   '/subscription-audit': typeof ProtectedSubscriptionAuditIndexRoute
@@ -458,6 +467,7 @@ export interface FileRoutesById {
   '/_protected/profile/': typeof ProtectedProfileIndexRoute
   '/_protected/promo-codes/': typeof ProtectedPromoCodesIndexRoute
   '/_protected/restaurant-hours/': typeof ProtectedRestaurantHoursIndexRoute
+  '/_protected/restaurant-staff/': typeof ProtectedRestaurantStaffIndexRoute
   '/_protected/retention-reports/': typeof ProtectedRetentionReportsIndexRoute
   '/_protected/settings/': typeof ProtectedSettingsIndexRoute
   '/_protected/subscription-audit/': typeof ProtectedSubscriptionAuditIndexRoute
@@ -509,6 +519,7 @@ export interface FileRouteTypes {
     | '/profile/'
     | '/promo-codes/'
     | '/restaurant-hours/'
+    | '/restaurant-staff/'
     | '/retention-reports/'
     | '/settings/'
     | '/subscription-audit/'
@@ -558,6 +569,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/promo-codes'
     | '/restaurant-hours'
+    | '/restaurant-staff'
     | '/retention-reports'
     | '/settings'
     | '/subscription-audit'
@@ -608,6 +620,7 @@ export interface FileRouteTypes {
     | '/_protected/profile/'
     | '/_protected/promo-codes/'
     | '/_protected/restaurant-hours/'
+    | '/_protected/restaurant-staff/'
     | '/_protected/retention-reports/'
     | '/_protected/settings/'
     | '/_protected/subscription-audit/'
@@ -697,6 +710,13 @@ declare module '@tanstack/react-router' {
       path: '/retention-reports'
       fullPath: '/retention-reports/'
       preLoaderRoute: typeof ProtectedRetentionReportsIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/restaurant-staff/': {
+      id: '/_protected/restaurant-staff/'
+      path: '/restaurant-staff'
+      fullPath: '/restaurant-staff/'
+      preLoaderRoute: typeof ProtectedRestaurantStaffIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/restaurant-hours/': {
@@ -1003,6 +1023,7 @@ interface ProtectedRouteRouteChildren {
   ProtectedProfileIndexRoute: typeof ProtectedProfileIndexRoute
   ProtectedPromoCodesIndexRoute: typeof ProtectedPromoCodesIndexRoute
   ProtectedRestaurantHoursIndexRoute: typeof ProtectedRestaurantHoursIndexRoute
+  ProtectedRestaurantStaffIndexRoute: typeof ProtectedRestaurantStaffIndexRoute
   ProtectedRetentionReportsIndexRoute: typeof ProtectedRetentionReportsIndexRoute
   ProtectedSettingsIndexRoute: typeof ProtectedSettingsIndexRoute
   ProtectedSubscriptionAuditIndexRoute: typeof ProtectedSubscriptionAuditIndexRoute
@@ -1052,6 +1073,7 @@ const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
   ProtectedProfileIndexRoute: ProtectedProfileIndexRoute,
   ProtectedPromoCodesIndexRoute: ProtectedPromoCodesIndexRoute,
   ProtectedRestaurantHoursIndexRoute: ProtectedRestaurantHoursIndexRoute,
+  ProtectedRestaurantStaffIndexRoute: ProtectedRestaurantStaffIndexRoute,
   ProtectedRetentionReportsIndexRoute: ProtectedRetentionReportsIndexRoute,
   ProtectedSettingsIndexRoute: ProtectedSettingsIndexRoute,
   ProtectedSubscriptionAuditIndexRoute: ProtectedSubscriptionAuditIndexRoute,

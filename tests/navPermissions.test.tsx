@@ -72,6 +72,7 @@ test("navPermissions.test", () => {
     "/pos/menu",
     "/payments",
     "/daily-closing",
+    "/restaurant-staff",
     "/accounting",
     "/landing-leads",
     "/subscription-audit",

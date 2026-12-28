@@ -109,7 +109,8 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
   const lineItems = credit ? doc.lines : doc.lines;
   const discount = credit ? 0 : (doc.totals.totalDiscountHalalas ?? 0);
   const beforeDiscount = credit ? totals.grossHalalas : doc.totals.beforeDiscountHalalas;
-  const payment = credit
+  const staff = credit ? undefined : doc.staff;
+  const payment = staff && totals.grossHalalas === 0 ? "وجبة موظف مجانية" : credit
     ? (doc.method === "cash" ? "كاش" : doc.method === "network" ? "شبكة" : "خارجي")
     : (doc.tender.method === "cash" ? "كاش" : doc.tender.method === "network" ? "شبكة"
       : doc.tender.method === "split"
@@ -221,6 +222,7 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
             {credit && <p>الفاتورة الأصلية: <b dir="ltr">{doc.invoiceNumber}</b></p>}
             <p>تاريخ الإصدار: {new Date(issuedAt).toLocaleString("ar-SA-u-nu-latn")}</p>
             {!credit && <p>قناة البيع: {posChannelLabel(doc.channel, channels)}</p>}
+            {staff && <p>للموظف: <strong>{staff.name}</strong> (كود {staff.code}) — خصم {staff.discountPercent}%</p>}
             {!credit && legacyServiceModeNames[doc.serviceMode] && (
               <p>نوع الطلب: {legacyServiceModeNames[doc.serviceMode]}</p>
             )}
@@ -229,7 +231,7 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
             <thead><tr><th className="w-[42%] text-right">الصنف / الإضافة</th><th>العدد</th><th>الضريبة</th><th>الشامل</th></tr></thead>
             <tbody>{lineItems.map((line, i) => (
               <tr key={("lineId" in line ? line.lineId : line.id) + i}>
-                <td className="break-words py-1">{"parentLineId" in line && line.parentLineId ? "إضافة: " : ""}{line.name} {line.variantLabel ? "— " + line.variantLabel : ""}</td>
+                <td className="break-words py-1">{"parentLineId" in line && line.parentLineId ? "إضافة: " : ""}{line.name} {line.variantLabel ? "— " + line.variantLabel : ""}{staff?.freeMeal && "id" in line && line.id === staff.freeMeal.lineId ? " (وجبة مجانية)" : ""}</td>
                 <td className="pos-amount tabular-nums">{line.quantity}</td>
                 <td className="pos-amount tabular-nums">{amount(line.vatHalalas)}</td>
                 <td className="pos-amount font-semibold tabular-nums">{amount(line.grossHalalas)}</td>

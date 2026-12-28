@@ -61,5 +61,14 @@ export function validateFinancialQuote(request: PosFinanceQuoteRequest, quote: P
     || t.grossHalalas !== gross || t.vatHalalas !== vat || t.netHalalas !== net) {
     return "مجاميع الفاتورة غير متسقة مع السطور.";
   }
+  if (request.staff) {
+    const { memberId, discountPercent, freeMealItemIndex } = request.staff;
+    const mealLine = freeMealItemIndex === null ? null : "i" + freeMealItemIndex;
+    if (quote.staff?.memberId !== memberId || quote.staff.discountPercent !== discountPercent
+      || (quote.staff.freeMeal?.lineId ?? null) !== mealLine
+      || (mealLine && quote.lines.find(line => line.id === mealLine)?.grossHalalas !== 0)) {
+      return "السيرفر لم يطبّق خصم الموظف على الفاتورة.";
+    }
+  }
   return null;
 }

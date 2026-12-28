@@ -27,6 +27,7 @@ test("roleRoutes.test", () => {
     "/delivery",
     "/payments",
     "/accounting",
+    "/restaurant-staff",
     "/subscription-audit",
     "/promo-codes",
     "/zones",
@@ -44,18 +45,19 @@ test("roleRoutes.test", () => {
     ...adminProtectedRoutes.slice(2, 8),
     "/customer-management",
     "/retention-reports",
-    ...adminProtectedRoutes.slice(8, 12),
+    ...adminProtectedRoutes.slice(8, 13),
     "/daily-closing",
     "/landing-leads",
-    ...adminProtectedRoutes.slice(12, 18),
+    ...adminProtectedRoutes.slice(13, 19),
     "/dashboard-users",
-    ...adminProtectedRoutes.slice(18),
+    ...adminProtectedRoutes.slice(19),
   ]);
   assert.deepEqual(ADMIN_ROUTES, adminProtectedRoutes);
 
   assert.deepEqual(CASHIER_ROUTES, RESTAURANT_ROUTES, "cashier must match restaurant routes");
 
   assert.equal(CASHIER_ROUTES.includes("/payments"), false);
+  assert.equal(CASHIER_ROUTES.includes("/restaurant-staff"), false);
   assert.equal(CASHIER_ROUTES.includes("/subscriptions"), true);
   assert.equal(CASHIER_ROUTES.includes("/menu"), true);
   assert.equal(CASHIER_ROUTES.includes("/addons"), true);

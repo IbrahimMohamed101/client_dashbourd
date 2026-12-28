@@ -26,6 +26,7 @@ import {
   ContactRound,
   ClipboardList,
   ClipboardCheck,
+  Utensils,
 } from "lucide-react";
 
 export const NavLinksData = {
@@ -54,6 +55,11 @@ export const NavLinksData = {
       title: "تقفيلة الكاشير",
       url: "/daily-closing",
       icon: <ClipboardCheck />,
+    },
+    {
+      title: "موظفو المطعم",
+      url: "/restaurant-staff",
+      icon: <Utensils />,
     },
     {
       title: "المحاسبة",

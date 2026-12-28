@@ -39,7 +39,7 @@ export function PosInvoiceHistory({ onSale, catalog }: { onSale: () => void; cat
     (channel === "all" || invoice.channel === channel)
     && (!search.trim() || [
       invoice.number, invoice.externalOrderNumber ?? "",
-      invoice.actor.name ?? "", invoice.actor.email,
+      invoice.actor.name ?? "", invoice.actor.email, invoice.staff?.name ?? "",
     ].some(text => text.toLowerCase().includes(search.trim().toLowerCase())))
   );
 
@@ -96,7 +96,9 @@ export function PosInvoiceHistory({ onSale, catalog }: { onSale: () => void; cat
               <tbody>
                 {filtered.map(invoice => (
                   <tr key={invoice._id} className="border-t">
-                    <td className="p-3 font-semibold">{invoice.number}</td>
+                    <td className="p-3 font-semibold">{invoice.number}
+                      {invoice.staff && <span className="block text-xs font-normal text-primary">للموظف {invoice.staff.name}{invoice.staff.freeMeal ? " · فيها وجبة مجانية" : ""}</span>}
+                    </td>
                     <td className="p-3">{posChannelLabel(invoice.channel, configuredChannels)}</td>
                     <td className="p-3">{new Date(invoice.issuedAt).toLocaleString("ar-SA-u-nu-latn")}</td>
                     <td className="p-3">{invoice.actor.name ?? invoice.actor.email}</td>
@@ -118,6 +120,7 @@ export function PosInvoiceHistory({ onSale, catalog }: { onSale: () => void; cat
         onClose={() => setSelected(null)}
         onRefund={() => { setReturnInvoice(selected); setSelected(null); }} />}
       {returnInvoice && <PosRefundDialog key={returnInvoice._id} invoice={returnInvoice} operatorId={user?.id}
+        canReturnStaffMeal={user?.role === "admin" || user?.role === "superadmin"}
         onClose={() => setReturnInvoice(null)}
         onRecorded={refund => {
           setSavedRefund(refund);
