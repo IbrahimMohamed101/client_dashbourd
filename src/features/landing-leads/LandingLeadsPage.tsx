@@ -7,6 +7,9 @@ import api from "@/lib/apis";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  hasPlanChoice, leadMessage, leadWhatsAppLink, readStaffName, requestedOffer, storeStaffName,
+} from "./leadWhatsApp";
 
 const STATUS = {
   new: "جديد — بانتظار التواصل",
@@ -45,13 +48,11 @@ type Lead = {
 };
 type LeadPage = { rows: Lead[]; total: number; page: number; pageSize: number };
 const displaySource = (lead: Lead) => lead.source || lead.referrerHost || "مباشر / غير معروف";
-const hasPlanChoice = (lead: Lead) => lead.planSelectionStatus !== "unselected" && lead.daysCount != null && lead.grams != null && lead.mealsPerDay != null;
-const requestedOffer = (lead: Lead) => (lead.content || "").split("|").includes("offer15");
 const created = (date: string) => new Intl.DateTimeFormat("ar-SA", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh",
 }).format(new Date(date));
 
-function LeadCard({ lead }: { lead: Lead }) {
+function LeadCard({ lead, staffName }: { lead: Lead; staffName: string }) {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<Status>(lead.status);
   const [note, setNote] = useState(lead.staffNote || "");
@@ -70,11 +71,8 @@ function LeadCard({ lead }: { lead: Lead }) {
     },
     onError: () => setFeedback("تعذر حفظ التعديل، حاول تاني."),
   });
-  const digits = lead.phone.replace(/\D/g, "");
-  const whatsApp = /^9665\d{8}$/.test(digits)
-    ? "https://wa.me/" + digits + "?text=" + encodeURIComponent(
-      "مرحبًا، معك فريق Basic Diet بخصوص طلب الاشتراك الذي أرسلته من موقعنا."
-    ) : "";
+  const message = leadMessage(lead, staffName);
+  const whatsApp = leadWhatsAppLink(lead, message.text);
   return (
     <Card className="rounded-2xl border-foreground/10">
       <CardContent className="space-y-4 p-4 md:p-5">
@@ -130,11 +128,24 @@ function LeadCard({ lead }: { lead: Lead }) {
           </label>
           {whatsApp && (
             <a className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground"
-              href={whatsApp} target="_blank" rel="noopener noreferrer">
+              href={whatsApp} target="_blank" rel="noopener noreferrer"
+              onClick={() => {
+                // Opening WhatsApp does not prove it was sent, so staff still save the status themselves.
+                if (lead.status === "new" && status === "new") {
+                  setStatus("contacted");
+                  setFeedback("بعد ما تبعت الرسالة دوس «حفظ المتابعة».");
+                }
+              }}>
               <MessageCircleIcon className="size-4" /> واتساب
             </a>
           )}
         </div>
+        {whatsApp && (
+          <details className="rounded-lg border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">نص رسالة الواتساب: {message.label}</summary>
+            <p className="mt-2 whitespace-pre-line" data-testid="lead-message">{message.text}</p>
+          </details>
+        )}
         <label className="block space-y-1 text-sm">ملاحظات المتابعة
           <textarea value={note} maxLength={280} rows={2}
             onChange={event => setNote(event.target.value)}
@@ -155,6 +166,7 @@ function LeadCard({ lead }: { lead: Lead }) {
 export function LandingLeadsPage() {
   const [status, setStatus] = useState<Status | "all">("all");
   const [page, setPage] = useState(1);
+  const [staffName, setStaffName] = useState(readStaffName);
   const query = useQuery({
     queryKey: ["landing-leads", status, page],
     queryFn: async () => {
@@ -190,6 +202,11 @@ export function LandingLeadsPage() {
               {(Object.keys(STATUS) as Status[]).map(key => <option key={key} value={key}>{STATUS[key]}</option>)}
             </select>
           </label>
+          <label className="text-sm">اسمك في رسالة الواتساب
+            <input value={staffName} maxLength={30} placeholder="من غير اسم: فريق بيسك دايت"
+              className="me-2 h-10 w-56 rounded-md border bg-background px-3"
+              onChange={event => { setStaffName(event.target.value); storeStaffName(event.target.value); }} />
+          </label>
           <span className="text-sm text-muted-foreground">عدد الطلبات: {query.data?.total ?? "—"}</span>
         </CardContent>
       </Card>
@@ -203,7 +220,7 @@ export function LandingLeadsPage() {
       {query.data?.rows.length === 0 && <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">لا توجد طلبات في هذه الحالة حتى الآن.</CardContent></Card>}
       {query.data && query.data.rows.length > 0 && (
         <div className="grid gap-3 xl:grid-cols-2">
-          {query.data.rows.map(lead => <LeadCard key={lead._id} lead={lead}/>)}
+          {query.data.rows.map(lead => <LeadCard key={lead._id} lead={lead} staffName={staffName}/>)}
         </div>
       )}
       {query.data && query.data.total > query.data.pageSize && (
