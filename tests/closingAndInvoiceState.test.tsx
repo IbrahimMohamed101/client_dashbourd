@@ -212,7 +212,36 @@ it("shows a POS_V2 day read-only, with cash, network and Moyasar and no input fi
       localDifferenceHalala: -(expected.cashHalalas + expected.networkHalalas),
     },
   };
-  api.get.mockResolvedValue({ data: { status: true, data: view } });
+  // The printed day sheet, computed once by the server and shown on screen as
+  // it will print: sales and subscriptions with VAT, the counts, the payments.
+  const receipt = {
+    businessDate: "2026-11-08", currency: "SAR", status: "draft",
+    closingVersion: "POS_V2", generatedBy: "system", automatic: true, frozen: false,
+    money: { cashHalala: 150965, networkHalala: 335240, moyasarHalala: 162730,
+      appReceivableHalala: 7600, counterTotalHalala: 493805, grandTotalHalala: 656535 },
+    sheet: {
+      sales: { exVatHalala: 55483, vatHalala: 8322, totalHalala: 63805,
+        invoiceCount: 13, refundCount: 2 },
+      subscriptions: { exVatHalala: 515417, vatHalala: 77313, totalHalala: 592730, count: 4 },
+      combinedTotalHalala: 656535, otherOnlineHalala: 0, subscriptionRefundHalala: 0,
+      grandTotalHalala: 656535, balanceHalala: 0,
+      payments: { cashHalala: 150965, networkHalala: 335240, moyasarHalala: 162730,
+        apps: [
+          { id: "hungerstation", label: "هنجرستيشن", invoiceCount: 1, halala: 3600 },
+          { id: "keeta", label: "كيتا", invoiceCount: 1, halala: 4000 },
+        ],
+        appsTotalHalala: 7600 },
+    },
+    pos: { invoiceCount: 13, refundCount: 2, grossHalalas: 68805, refundsHalalas: 5000,
+      netHalalas: 63805, vatHalalas: 8322, channels: [] },
+    subscriptions: { paymentCount: 2, cashHalalas: 120000, visaHalalas: 310000, refundsHalala: 0 },
+    online: { provider: "moyasar", paymentCount: 2, moyasarHalalas: 162730, byTypeHalalas: {} },
+    afterClosing: null, reasonCodes: [], submittedAt: null, approvedAt: null,
+    printedAt: "2026-11-09T00:00:00.000Z",
+  };
+  api.get.mockImplementation(async (url: string) => ({
+    data: { status: true, data: url.endsWith("/receipt") ? receipt : view },
+  }));
   await Route.options.component?.preload?.();
   const Page = Route.options.component! as React.ComponentType;
   await act(async () => {
@@ -221,13 +250,29 @@ it("shows a POS_V2 day read-only, with cash, network and Moyasar and no input fi
   await waitFor(() => expect(api.get).toHaveBeenCalledWith(
     "/api/dashboard/daily-closings/2026-11-08"
   ));
-  // The day's intake, split by how the money arrived.
+  // The sheet reads in the order the owner asked for, and both halves of it
+  // come to the same riyal.
   const money = await screen.findByLabelText("فلوس اليوم");
-  expect(money).toHaveTextContent(amountDigits(150965)); // cash
-  expect(money).toHaveTextContent(amountDigits(335240)); // network
-  expect(money).toHaveTextContent(amountDigits(162730)); // Moyasar
-  expect(money).toHaveTextContent(amountDigits(7600));   // owed by the apps
-  expect(money).toHaveTextContent(amountDigits(656535)); // everything together
+  await waitFor(() => expect(within(money).getByText("صافي المبيعات")).toBeInTheDocument());
+  const sold = within(money).getByLabelText("المبيعات والاشتراكات");
+  expect([...sold.querySelectorAll("th")].map(cell => cell.textContent)).toEqual([
+    "صافي المبيعات", "القيمة المضافة", "إجمالي المبيعات",
+    "صافي الاشتراكات", "القيمة المضافة", "إجمالي الاشتراكات",
+    "الإجمالي للمبيعات والاشتراكات شامل القيمة المضافة",
+    "عدد فواتير المبيعات", "عدد الاشتراكات",
+  ]);
+  expect(sold).toHaveTextContent(amountDigits(55483));  // net sales
+  expect(sold).toHaveTextContent(amountDigits(8322));   // its VAT
+  expect(sold).toHaveTextContent(amountDigits(592730)); // subscriptions with VAT
+  expect(sold).toHaveTextContent(amountDigits(656535)); // everything together
+  const paid = within(money).getByLabelText("المدفوعات");
+  expect([...paid.querySelectorAll("th")].map(cell => cell.textContent)).toEqual([
+    "المدفوعات", "الكاش", "الشبكة", "هنجرستيشن", "كيتا", "ميسر", "إجمالي المدفوعات",
+  ]);
+  expect(paid).toHaveTextContent(amountDigits(150965)); // cash
+  expect(paid).toHaveTextContent(amountDigits(335240)); // network
+  expect(paid).toHaveTextContent(amountDigits(162730)); // Moyasar
+  expect(paid).toHaveTextContent(amountDigits(656535)); // and it balances
   // Cash + network + Moyasar: what is in hand or on its way to the bank.
   expect(money).toHaveTextContent(amountDigits(648935));
 
@@ -266,18 +311,7 @@ it("shows a POS_V2 day read-only, with cash, network and Moyasar and no input fi
   expect(screen.getByLabelText("أسباب الفرق من السيرفر")).toHaveTextContent("فرق بين الشبكة المعدودة والشبكة المسجلة");
 
   // Printing asks the server for the sheet instead of reusing the page state.
-  api.get.mockResolvedValue({ data: { status: true, data: {
-    businessDate: "2026-11-08", currency: "SAR", status: "submitted",
-    closingVersion: "POS_V2", generatedBy: "system", automatic: true, frozen: true,
-    money: { cashHalala: 150965, networkHalala: 335240, moyasarHalala: 162730,
-      appReceivableHalala: 7600, counterTotalHalala: 493805, grandTotalHalala: 656535 },
-    pos: { invoiceCount: 13, refundCount: 2, grossHalalas: 68805, refundsHalalas: 5000,
-      netHalalas: 63805, vatHalalas: 0, channels: [] },
-    subscriptions: { paymentCount: 2, cashHalalas: 120000, visaHalalas: 310000, refundsHalala: 0 },
-    online: { provider: "moyasar", paymentCount: 2, moyasarHalalas: 162730, byTypeHalalas: {} },
-    afterClosing: null, reasonCodes: [], submittedAt: null, approvedAt: null,
-    printedAt: "2026-11-09T00:00:00.000Z",
-  } } });
+  api.get.mockClear();
   fireEvent.click(screen.getByRole("button", { name: /اطبع فاتورة التقفيلة/ }));
   await waitFor(() => expect(api.get).toHaveBeenCalledWith(
     "/api/dashboard/daily-closings/2026-11-08/receipt"

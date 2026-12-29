@@ -1,6 +1,8 @@
-// The day sheet the cashier prints at the end of the shift: what the day took
-// and how it arrived. Cash and network passed the counter, Moyasar came
-// through the gateway, and app receivables are still owed by the apps.
+// The day sheet printed at the end of the business day. It reads top to bottom
+// the way Hema asked for it: what was sold (sales, then subscriptions, each as
+// net + VAT + total), the two counts, and then how the money actually arrived —
+// cash, network, each delivery app, Moyasar. The two halves are the same money
+// seen twice, so the server proves they come to the same riyal before printing.
 export type ClosingReceiptMoney = {
   cashHalala: number;
   networkHalala: number;
@@ -8,6 +10,33 @@ export type ClosingReceiptMoney = {
   appReceivableHalala: number;
   counterTotalHalala: number;
   grandTotalHalala: number;
+};
+
+export type ClosingReceiptApp = {
+  id: string;
+  label: string;
+  invoiceCount: number;
+  halala: number;
+};
+
+// Computed once on the server so a reprint of a frozen closing never drifts.
+export type ClosingReceiptSheet = {
+  sales: {
+    exVatHalala: number; vatHalala: number; totalHalala: number;
+    invoiceCount: number; refundCount: number;
+  };
+  subscriptions: {
+    exVatHalala: number; vatHalala: number; totalHalala: number; count: number;
+  };
+  combinedTotalHalala: number;
+  otherOnlineHalala: number;
+  subscriptionRefundHalala: number;
+  grandTotalHalala: number;
+  balanceHalala: number;
+  payments: {
+    cashHalala: number; networkHalala: number; moyasarHalala: number;
+    apps: ClosingReceiptApp[]; appsTotalHalala: number;
+  };
 };
 
 export type ClosingReceiptChannel = {
@@ -29,6 +58,7 @@ export type ClosingReceipt = {
   frozen: boolean;
   period?: { start: string; end: string; timezone: string; cutoff: string };
   money: ClosingReceiptMoney;
+  sheet: ClosingReceiptSheet;
   pos: {
     invoiceCount: number; refundCount: number; grossHalalas: number;
     refundsHalalas: number; netHalalas: number; vatHalalas: number;
@@ -49,7 +79,12 @@ export type ClosingReceipt = {
   printedAt: string;
 };
 
-export type ReceiptLine = { label: string; halala: number; emphasis?: boolean };
+export type ReceiptLine = {
+  label: string;
+  halala?: number;
+  count?: number;
+  emphasis?: boolean;
+};
 
 const statusLabels: Record<string, string> = {
   new: "لم تُحفظ",
@@ -72,16 +107,47 @@ export const receiptClock = (iso?: string | null) => {
     : "—";
 };
 
-// Money in, grouped the way it actually arrived. App receivables sit apart from
-// the three collection channels because nobody has been paid them yet.
-export function receiptLines(receipt: ClosingReceipt): ReceiptLine[] {
-  const { money } = receipt;
+// The sold half of the sheet. The two adjustment lines only appear when they
+// carry money, so a normal day reads as the six lines that were asked for and
+// still adds up to the total underneath them.
+export function sheetSalesLines(sheet: ClosingReceiptSheet): ReceiptLine[] {
+  const lines: ReceiptLine[] = [
+    { label: "صافي المبيعات", halala: sheet.sales.exVatHalala },
+    { label: "القيمة المضافة", halala: sheet.sales.vatHalala },
+    { label: "إجمالي المبيعات", halala: sheet.sales.totalHalala },
+    { label: "صافي الاشتراكات", halala: sheet.subscriptions.exVatHalala },
+    { label: "القيمة المضافة", halala: sheet.subscriptions.vatHalala },
+    { label: "إجمالي الاشتراكات", halala: sheet.subscriptions.totalHalala },
+  ];
+  if (sheet.otherOnlineHalala) {
+    lines.push({ label: "مدفوعات أونلاين أخرى", halala: sheet.otherOnlineHalala });
+  }
+  if (sheet.subscriptionRefundHalala) {
+    lines.push({ label: "مرتجعات اشتراكات مسددة", halala: -sheet.subscriptionRefundHalala });
+  }
+  lines.push({ label: "الإجمالي للمبيعات والاشتراكات شامل القيمة المضافة",
+    halala: sheet.grandTotalHalala, emphasis: true });
+  return lines;
+}
+
+export function sheetCountLines(sheet: ClosingReceiptSheet): ReceiptLine[] {
   return [
-    { label: "كاش في الدرج", halala: money.cashHalala },
-    { label: "شبكة (جهاز نقاط البيع)", halala: money.networkHalala },
-    { label: "ميسر (دفع أونلاين)", halala: money.moyasarHalala },
-    { label: "مستحق على التطبيقات", halala: money.appReceivableHalala },
-    { label: "إجمالي اللي دخل النهارده", halala: money.grandTotalHalala, emphasis: true },
+    { label: "عدد فواتير المبيعات", count: sheet.sales.invoiceCount },
+    { label: "عدد الاشتراكات", count: sheet.subscriptions.count },
+  ];
+}
+
+// How the money arrived. Every delivery app that sold today gets its own line,
+// by its Arabic name, so a new app shows up the day it makes its first sale.
+export function sheetPaymentLines(sheet: ClosingReceiptSheet): ReceiptLine[] {
+  const { payments } = sheet;
+  return [
+    { label: "الكاش", halala: payments.cashHalala },
+    { label: "الشبكة", halala: payments.networkHalala },
+    ...payments.apps.map((app) => ({ label: app.label, halala: app.halala })),
+    { label: "ميسر", halala: payments.moyasarHalala },
+    { label: "إجمالي المدفوعات", halala: payments.cashHalala + payments.networkHalala
+      + payments.appsTotalHalala + payments.moyasarHalala, emphasis: true },
   ];
 }
 
@@ -98,20 +164,25 @@ const escapeHtml = (value: string) =>
 const row = (label: string, value: string, emphasis = false) =>
   `<tr class="${emphasis ? "total" : ""}"><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
 
+const moneyRows = (lines: ReceiptLine[]) => lines
+  .map((line) => row(line.label, receiptSar(line.halala ?? 0), line.emphasis))
+  .join("\n");
+
+const countRows = (lines: ReceiptLine[]) => lines
+  .map((line) => row(line.label, String(line.count ?? 0)))
+  .join("\n");
+
 // A plain self-contained document, so the printed sheet never depends on the
 // dashboard's stylesheet being loaded in the print frame.
 export function buildReceiptHtml(receipt: ClosingReceipt): string {
-  const lines = receiptLines(receipt)
-    .map((line) => row(line.label, receiptSar(line.halala), line.emphasis))
-    .join("\n");
-  const channels = receipt.pos.channels
-    .map((channel) => row(
-      `${channel.label || channel.id} (${channel.invoiceCount})`,
-      receiptSar(channel.netHalalas)))
-    .join("\n");
+  const { sheet } = receipt;
   const after = receipt.afterClosing
     ? `<p class="warn">اتسجّل بعد التقفيلة ${receipt.afterClosing.invoiceCount} فاتورة بصافي ${
       receiptSar(receipt.afterClosing.netHalalas)} ر.س ومش داخلين في الأرقام دي.</p>`
+    : "";
+  // Never print a sheet whose two halves disagree without saying so.
+  const unbalanced = sheet.balanceHalala
+    ? `<p class="warn">فيه فرق ${receiptSar(sheet.balanceHalala)} ر.س مش مفسّر بين إجمالي المبيعات والاشتراكات وبين المدفوعات. راجع التقفيلة قبل ما تعتمدها.</p>`
     : "";
   return `<!doctype html>
 <html lang="ar" dir="rtl">
@@ -141,26 +212,19 @@ export function buildReceiptHtml(receipt: ClosingReceipt): string {
     طُبعت: ${escapeHtml(receiptClock(receipt.printedAt))}
   </p>
   <table><tbody>
-${lines}
+${moneyRows(sheetSalesLines(sheet))}
   </tbody></table>
-  <h2>فواتير الكاشير</h2>
   <table><tbody>
-${row("عدد الفواتير", String(receipt.pos.invoiceCount))}
-${row("إجمالي المبيعات", receiptSar(receipt.pos.grossHalalas))}
-${row("المرتجعات", receiptSar(receipt.pos.refundsHalalas))}
-${row("صافي المبيعات", receiptSar(receipt.pos.netHalalas))}
-${row("ضريبة القيمة المضافة", receiptSar(receipt.pos.vatHalalas))}
+${countRows(sheetCountLines(sheet))}
   </tbody></table>
-  ${channels ? `<h2>حسب القناة (صافي)</h2>\n  <table><tbody>\n${channels}\n  </tbody></table>` : ""}
-  <h2>الاشتراكات</h2>
+  <h2>المدفوعات</h2>
   <table><tbody>
-${row("عدد الدفعات", String(receipt.subscriptions.paymentCount))}
-${row("كاش", receiptSar(receipt.subscriptions.cashHalalas))}
-${row("شبكة", receiptSar(receipt.subscriptions.visaHalalas))}
-${row("ميسر", receiptSar(receipt.online.moyasarHalalas))}
+${moneyRows(sheetPaymentLines(sheet))}
   </tbody></table>
+  ${unbalanced}
   ${after}
   <p class="foot">
+    القيمة المضافة 15% محسوبة داخل السعر، مش مضافة عليه.
     الكاش والشبكة اتحصّلوا على الكاشير. ميسر بيوصل حساب البنك من البوابة.
     مستحقات التطبيقات لسه متحصّلتش، فهي مش فلوس في إيدك.
     المبيعات مش معناها صافي الربح.

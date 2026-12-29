@@ -5,7 +5,10 @@ import { toast } from "sonner";
 import { AlertTriangle, Check, CheckCircle2, ClipboardCheck, ChevronDown, ChevronUp, FileCheck2, Globe, Info, Plus, Printer, RefreshCw, Save, Send, ShoppingBag, Store, Trash2, Wallet, CreditCard } from "lucide-react";
 
 import api from "@/lib/apis";
-import { buildReceiptHtml, type ClosingReceipt } from "@/features/closing/closingReceipt";
+import {
+  buildReceiptHtml, sheetCountLines, sheetPaymentLines, sheetSalesLines,
+  type ClosingReceipt,
+} from "@/features/closing/closingReceipt";
 import { useAuth } from "@/hooks/useAuth";
 import { posChannelLabel } from "@/features/pos/posSaleChannels";
 import { getTodayKSADate } from "@/utils/ksaDate";
@@ -373,6 +376,16 @@ function DailyClosingPage() {
     },
     onError: (e) => toast.error(formatError(e)),
   });
+  // The day sheet is read from the server rather than rebuilt here, so what is
+  // on screen and what comes out of the printer are the same figures from the
+  // same calculation — including the VAT split, which only the server derives.
+  const sheetQuery = useQuery({
+    queryKey: ["daily-cash-closing-receipt", date],
+    queryFn: async () => (await api.get<{ status: boolean; data: ClosingReceipt }>(
+      `/api/dashboard/daily-closings/${date}/receipt`)).data.data,
+    enabled: Boolean(view) && serverOwned,
+  });
+  const sheet = sheetQuery.data?.sheet;
   // Printing fetches the sheet fresh instead of reusing the page state, so a
   // locked closing always prints its own frozen snapshot.
   const printReceipt = useMutation({
@@ -609,20 +622,49 @@ function DailyClosingPage() {
                     {printReceipt.isPending ? "جارٍ التجهيز..." : "اطبع فاتورة التقفيلة"}
                   </Button>
                 </div>
-                <div className="mt-5 grid grid-cols-2 gap-2 border-t pt-4 sm:grid-cols-4">
-                  <Value label="كاش في الدرج" value={hasServerTotals ? moneySar(expectedCash) : "—"} />
-                  <Value label="شبكة (جهاز نقاط البيع)" value={hasServerTotals ? moneySar(expectedNetwork) : "—"} />
-                  <Value label="ميسر (دفع أونلاين)" value={hasServerTotals ? moneySar(moyasarTotal) : "—"} />
-                  <Value label="مستحق على التطبيقات" value={hasServerTotals ? moneySar(expectedApps) : "—"} />
-                </div>
+                {/* The same sheet that comes out of the printer, in the same
+                    order, read from the same server calculation. */}
+                {sheet
+                  ? <div className="mt-5 grid gap-4 border-t pt-4 lg:grid-cols-2">
+                    <table aria-label="المبيعات والاشتراكات" className="w-full text-sm">
+                      <tbody>
+                        {sheetSalesLines(sheet).map((line, index) => <tr key={`${line.label}-${index}`}
+                          className={line.emphasis ? "border-t-2 border-foreground font-bold" : "border-t border-border/50"}>
+                          <th scope="row" className="py-2 text-start font-medium">{line.label}</th>
+                          <td className="py-2 text-end tabular-nums"><bdi>{moneySar(line.halala ?? 0)}</bdi></td>
+                        </tr>)}
+                        {sheetCountLines(sheet).map(line => <tr key={line.label} className="border-t border-border/50">
+                          <th scope="row" className="py-2 text-start font-medium">{line.label}</th>
+                          <td className="py-2 text-end tabular-nums"><bdi>{line.count}</bdi></td>
+                        </tr>)}
+                      </tbody>
+                    </table>
+                    <table aria-label="المدفوعات" className="w-full text-sm">
+                      <tbody>
+                        <tr><th scope="row" colSpan={2} className="pb-1 text-start text-xs font-semibold text-muted-foreground">المدفوعات</th></tr>
+                        {sheetPaymentLines(sheet).map(line => <tr key={line.label}
+                          className={line.emphasis ? "border-t-2 border-foreground font-bold" : "border-t border-border/50"}>
+                          <th scope="row" className="py-2 text-start font-medium">{line.label}</th>
+                          <td className="py-2 text-end tabular-nums"><bdi>{moneySar(line.halala ?? 0)}</bdi></td>
+                        </tr>)}
+                      </tbody>
+                    </table>
+                  </div>
+                  : <p className="mt-5 border-t pt-4 text-sm text-muted-foreground" role="status">
+                    {sheetQuery.isError ? formatError(sheetQuery.error) : "جاري تحميل تفاصيل اليوم..."}
+                  </p>}
+                {sheet && sheet.balanceHalala !== 0 && <p className="mt-3 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-6 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                  <AlertTriangle className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
+                  فيه فرق <bdi>{moneySar(sheet.balanceHalala)}</bdi> مش مفسّر بين إجمالي المبيعات والاشتراكات وبين المدفوعات. راجع التقفيلة قبل الاعتماد.
+                </p>}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/50 px-4 py-3 text-sm">
                   <span className="font-medium">الفلوس اللي في إيدك فعلًا (كاش + شبكة + ميسر)</span>
                   <strong dir="ltr" className="text-lg tabular-nums">{hasServerTotals ? moneySar(collectedTotal) : "—"}</strong>
                 </div>
                 <p className="mt-2 flex items-start gap-2 text-xs leading-6 text-muted-foreground">
                   <Globe className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
-                  ميسر بيروح حساب البنك من البوابة على طول، فمش موجود في الدرج ولا على الجهاز.
-                  مستحقات التطبيقات لسه متحصّلتش.
+                  القيمة المضافة 15% محسوبة جوه السعر مش مضافة عليه. ميسر بيروح حساب البنك من البوابة
+                  على طول، فمش موجود في الدرج ولا على الجهاز. ومستحقات التطبيقات لسه متحصّلتش.
                 </p>
               </section>}
 
