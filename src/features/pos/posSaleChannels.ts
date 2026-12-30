@@ -47,8 +47,11 @@ export function rememberPosChannel(channelId: string) {
 }
 
 // Use the published catalog's label; fallbacks support archived invoices.
+// Kept in step with the backend's src/services/pos/channelLabels.js, so a day
+// sheet never names the same app differently on screen and on paper.
 export const POS_CHANNEL_FALLBACK_LABELS: Record<string, string> = {
   restaurant: "المطعم", hungerstation: "هنجرستيشن", keeta: "كيتا", jahez: "جاهز",
+  ninja: "نينجا", marsool: "مرسول", toyou: "تو يو",
 };
 export function posChannelLabel(channelId: string, channels?: readonly { id: string; label: string }[]): string {
   const published = channels?.find((entry) => entry.id === channelId)?.label?.trim();
