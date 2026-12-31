@@ -18,6 +18,7 @@ const CLOSED_REASON_COPY: Record<string, string> = {
   HIDDEN: "مخفي من المنيو كله",
   INACTIVE: "معطّل من المنيو كله",
   CATALOG_ITEM_UNAVAILABLE: "مقفول من الكتالوج",
+  UNPUBLISHED: "لم يُنشر بعد",
   CLOSED_IN_PRODUCT: "مقفول داخل الوجبة",
 };
 
