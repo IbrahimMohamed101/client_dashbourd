@@ -13,8 +13,7 @@ import { receiveShift, shiftErrorMessage, shiftKey, type CurrentShifts, type Shi
 export function ReceiveForm({ shift, current }: { shift: Shift; current: CurrentShifts }) {
   const queryClient = useQueryClient();
   const employees = current.employees.filter(employee => employee.id !== shift.handedOver?.employeeId);
-  const [employeeId, setEmployeeId] = useState(
-    employees.some(employee => employee.id === shift.receiverId) ? shift.receiverId : "");
+  const [employeeId, setEmployeeId] = useState("");
   const [pin, setPin] = useState("");
   const [findings, setFindings] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
@@ -83,7 +82,7 @@ export function ReceiveForm({ shift, current }: { shift: Shift; current: Current
         </div>
       </div>
       <div className="space-y-4 border-t pt-5">
-        <ShiftSignature legend="مين بيستلم؟" employees={employees} employeeId={employeeId} pin={pin}
+        <ShiftSignature legend="اختار اسمك (اللي بيستلم)" employees={employees} employeeId={employeeId} pin={pin}
           onEmployee={id => { setEmployeeId(id); setPin(""); setError(null); }} onPin={value => { setPin(value); setError(null); }} />
         <p className="text-sm text-pretty">بعد ما تستلم، أي مشكلة مش مكتوبة هنا بقت مسؤوليتك، ومفيش تعديل على السجل.</p>
         {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}

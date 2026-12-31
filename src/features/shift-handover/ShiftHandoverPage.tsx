@@ -11,7 +11,7 @@ import { ShiftHistory } from "./ShiftHistory";
 import { ShiftRecord, ShiftStateBadge, ShiftTitle } from "./ShiftRecord";
 import { ShiftSettings } from "./ShiftSettings";
 import {
-  currentShiftsOptions, formatShiftDay, formatShiftTime, needsAction, shiftErrorMessage, type CurrentShifts, type Shift,
+  currentShiftsOptions, formatShiftDay, formatShiftTime, needsAction, shiftErrorMessage, shiftHoursLabel, type CurrentShifts, type Shift,
 } from "./shiftHandoverApi";
 
 function ShiftHeading({ shift, showDay }: { shift: Shift; showDay: boolean }) {
@@ -34,7 +34,7 @@ function OtherShift({ shift, current }: { shift: Shift; current: CurrentShifts }
       <ShiftHeading shift={shift} showDay={shift.shiftDate !== current.shiftDate} />
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          {shift.received ? <>استلمه {shift.received.name} الساعة <bdi>{formatShiftTime(shift.received.at)}</bdi></>
+          {shift.received ? <>اتستلم الساعة <bdi>{formatShiftTime(shift.received.at)}</bdi></>
             : shift.handedOver || shift.state === "missed" ? null
               : <>التسليم يفتح الساعة <bdi>{formatShiftTime(shift.opensAt)}</bdi></>}
         </p>
@@ -56,7 +56,7 @@ function Today({ current }: { current: CurrentShifts }) {
   return (
     <div className="space-y-6">
       {actions.map(shift => (
-        <section key={shift.id + Boolean(shift.handedOver)} aria-label={`شيفت ${shift.employeeName}`} className="space-y-5 rounded-xl border-2 border-primary/40 bg-card p-4 sm:p-6">
+        <section key={shift.id + Boolean(shift.handedOver)} aria-label={shiftHoursLabel(shift)} className="space-y-5 rounded-xl border-2 border-primary/40 bg-card p-4 sm:p-6">
           <ShiftHeading shift={shift} showDay={shift.shiftDate !== current.shiftDate} />
           {shift.state === "awaiting"
             ? <ReceiveForm shift={shift} current={current} />
@@ -82,7 +82,7 @@ export function ShiftHandoverPage() {
   const isAdmin = user?.role === UserRoles.ADMIN || user?.role === UserRoles.SUPERADMIN;
   const [tab, setTab] = useState<Tab>("today");
   const current = useQuery(currentShiftsOptions);
-  const tabs: [Tab, string][] = [["today", "النهارده"], ["history", "السجل"], ...(isAdmin ? [["settings", "الشيفتات"] as [Tab, string]] : [])];
+  const tabs: [Tab, string][] = [["today", "النهارده"], ["history", "السجل"], ...(isAdmin ? [["settings", "الإعدادات"] as [Tab, string]] : [])];
   return (
     <main dir="rtl" className="mx-auto w-full max-w-4xl space-y-5 px-4 text-right sm:px-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
@@ -103,7 +103,7 @@ export function ShiftHandoverPage() {
         : tab === "settings" ? <ShiftSettings onSaved={() => setTab("today")} />
           : current.data?.configured ? <Today current={current.data} />
             : current.data ? (isAdmin ? <ShiftSettings onSaved={() => setTab("today")} />
-              : <EmptyState icon={CalendarClock} title="الشيفتات لسه متسجّلتش" description="المدير يسجّل أسماء الموظفين ومواعيدهم من الصفحة دي." />)
+              : <EmptyState icon={CalendarClock} title="الشيفتات لسه متسجّلتش" description="المدير يسجّل مواعيد الشيفتات وأسماء الموظفين من الصفحة دي." />)
               : current.isError ? (
                 <div className="grid gap-3 rounded-xl border p-6 text-center">
                   <p role="alert" className="text-destructive">{shiftErrorMessage(current.error)}</p>

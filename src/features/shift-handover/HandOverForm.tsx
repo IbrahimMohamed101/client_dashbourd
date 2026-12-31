@@ -33,7 +33,7 @@ const CHOICES = [
 export function HandOverForm({ shift, current }: { shift: Shift; current: CurrentShifts }) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState(() => readDraft(shift));
-  const [employeeId, setEmployeeId] = useState(shift.employeeId);
+  const [employeeId, setEmployeeId] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -44,7 +44,7 @@ export function HandOverForm({ shift, current }: { shift: Shift; current: Curren
       items: current.checklist.map(({ key }) => ({ key, status: draft.items[key].status!, note: draft.items[key].note })) }),
     onSuccess: () => {
       localStorage.removeItem(draftKey(shift));
-      ToastMessage(`الشيفت اتسلّم. مستني ${shift.receiverName} يستلم.`, "success");
+      ToastMessage("الشيفت اتسلّم. اللي بعدك يستلمه من نفس الصفحة.", "success");
     },
     onError: cause => { setError(shiftErrorMessage(cause)); setPin(""); },
     onSettled: () => queryClient.invalidateQueries({ queryKey: shiftKey }),
@@ -64,6 +64,7 @@ export function HandOverForm({ shift, current }: { shift: Shift; current: Curren
       draft.items[key]?.status === "issue" && draft.items[key].note.trim().length < 3);
     if (missing) return setError(`لسه مراجعتش «${missing.title}».`);
     if (unexplained) return setError(`اكتب المشكلة في «${unexplained.title}».`);
+    if (!employeeId) return setError("اختار اسمك.");
     if (needsPin && pin.length !== 4) return setError("اكتب رقمك السري (4 أرقام).");
     setError(null);
     save.mutate();
@@ -119,12 +120,12 @@ export function HandOverForm({ shift, current }: { shift: Shift; current: Curren
         </div>
       </div>
       <div className="space-y-4 border-t pt-5">
-        <ShiftSignature legend="مين بيسلّم؟" employees={current.employees} employeeId={employeeId} pin={pin}
+        <ShiftSignature legend="اختار اسمك (اللي بيسلّم)" employees={current.employees} employeeId={employeeId} pin={pin}
           onEmployee={id => { setEmployeeId(id); setPin(""); setError(null); }} onPin={value => { setPin(value); setError(null); }} />
         {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
         <Button type="submit" className="min-h-12 w-full text-base sm:w-auto sm:px-8" disabled={save.isPending}>
           {save.isPending && <Loader2 aria-hidden="true" className="animate-spin" />}
-          سلّم الشيفت لـ{shift.receiverName}
+          سلّم الشيفت
         </Button>
       </div>
     </form>
