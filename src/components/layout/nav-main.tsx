@@ -7,7 +7,7 @@ import { Link } from "@tanstack/react-router";
 type NavItem = { title: string; url: string; icon?: React.ReactNode };
 const GROUPS = [
   { title: "الرئيسية", paths: ["/dashboard"] },
-  { title: "العمليات", paths: ["/pos", "/operations", "/shift-handover", "/daily-closing", "/manual-deduction", "/delivery", "/one-time-orders"] },
+  { title: "العمليات", paths: ["/pos", "/pos/sales", "/operations", "/shift-handover", "/daily-closing", "/manual-deduction", "/delivery", "/one-time-orders"] },
   { title: "المالية", paths: ["/payments", "/accounting", "/subscription-audit", "/promo-codes"] },
   { title: "العملاء والتقارير", paths: ["/customer-management", "/retention-reports", "/users", "/landing-leads", "/subscriptions"] },
   { title: "المنتجات والخدمات", paths: ["/pos/menu", "/menu", "/packages", "/premium-meals", "/addons", "/zones"] },
@@ -28,7 +28,7 @@ export function NavMain({ items }: { items: NavItem[] }) {
           <SidebarMenu>
             {group.items.map((item) => (
               <SidebarMenuItem key={item.url}>
-                <Link to={item.url} onClick={closeMobile} activeProps={{ className: "bg-primary block rounded-md text-background dark:text-foreground" }}>
+                <Link to={item.url} activeOptions={{ exact: item.url === "/pos" }} onClick={closeMobile} activeProps={{ className: "bg-primary block rounded-md text-background dark:text-foreground" }}>
                   <SidebarMenuButton tooltip={item.title} className="transition-colors hover:bg-primary hover:text-white">
                     {item.icon}<span>{item.title}</span>
                   </SidebarMenuButton>

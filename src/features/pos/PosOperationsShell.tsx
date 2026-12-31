@@ -34,7 +34,7 @@ const navigation: {
 }[] = [
   { id: "sale", label: "البيع", icon: ShoppingBasket },
   { id: "overview", label: "نظرة عامة", icon: LayoutDashboard },
-  { id: "orders", label: "الطلبات والفواتير", icon: ClipboardList },
+  { id: "orders", label: "سجل المبيعات", icon: ClipboardList },
   { id: "subscriptions", label: "الاشتراكات", icon: Users },
   { id: "closing", label: "التقفيلة اليومية", icon: CalendarClock },
   { id: "settings", label: "الإعدادات", icon: Settings2 },
@@ -103,7 +103,7 @@ function OverviewView({ catalog, onSale, isTaxInvoice }: {
     <section aria-labelledby="pos-overview-title" className="space-y-5">
       <PageHeader
         title="ملخص نقطة البيع"
-        description={isTaxInvoice ? "الأصناف المنشورة من منيو الكاشير؛ المبيعات المسجلة تجدها في الطلبات والفواتير." : "الأصناف المنشورة بيانات فعلية من منيو الكاشير المستقل. بيانات المبيعات لا تظهر قبل ربطها بالسيرفر."}
+        description={isTaxInvoice ? "الأصناف المنشورة من منيو الكاشير؛ المبيعات المسجلة تجدها في سجل المبيعات." : "الأصناف المنشورة بيانات فعلية من منيو الكاشير المستقل. بيانات المبيعات لا تظهر قبل ربطها بالسيرفر."}
         action={<Button onClick={onSale} className="min-h-11">ابدأ طلبًا جديدًا</Button>}
       />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -129,7 +129,7 @@ function OverviewView({ catalog, onSale, isTaxInvoice }: {
         </section>
         <section className="rounded-xl border bg-card p-4">
           <h3 className="mb-4 font-bold">آخر النشاطات</h3>
-          <EmptyData heading="لم تُحمّل نشاطات الكاشير" detail={isTaxInvoice ? "سجل الفواتير الفعلي متاح في الطلبات والفواتير؛ هذه البطاقة لا تعرض نشاطًا بعد." : "سيظهر هنا سجل العمليات الفعلي بعد توفير واجهة القراءة من Staging."} />
+          <EmptyData heading="لم تُحمّل نشاطات الكاشير" detail={isTaxInvoice ? "سجل الفواتير الفعلي متاح في سجل المبيعات؛ هذه البطاقة لا تعرض نشاطًا بعد." : "سيظهر هنا سجل العمليات الفعلي بعد توفير واجهة القراءة من Staging."} />
         </section>
       </div>
     </section>
@@ -254,7 +254,14 @@ export function PosOperationsShell({ catalog, documentType }: { catalog: Publish
   // One navigation control for every POS view: sales always occupies the
   // whole working area, rather than spending a second row on tab buttons.
   const navigationMenu = (
-    <nav aria-label="أقسام نقطة البيع" className="shrink-0">
+    <nav aria-label="أقسام نقطة البيع" className="flex shrink-0 items-center gap-2">
+      {view !== "orders" && (
+        <Button type="button" variant="outline" aria-label="سجل المبيعات" title="سجل المبيعات"
+          className="min-h-12 min-w-12 gap-2" onClick={() => setView("orders")}>
+          <ClipboardList aria-hidden="true" className="size-5" />
+          <span className="hidden lg:inline">سجل المبيعات</span>
+        </Button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button type="button" variant="outline" aria-label="أقسام نقطة البيع"

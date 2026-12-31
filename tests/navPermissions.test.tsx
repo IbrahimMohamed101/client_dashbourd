@@ -26,6 +26,7 @@ test("navPermissions.test", () => {
   const restaurantUrls = navMainUrlsForRole("restaurant");
   assert.deepEqual(restaurantUrls, [
     "/pos",
+    "/pos/sales",
     "/pos/menu",
     "/daily-closing",
     "/shift-handover",
@@ -71,6 +72,7 @@ test("navPermissions.test", () => {
   assert.deepEqual(navMainUrlsForRole("admin"), [
     "/dashboard",
     "/pos",
+    "/pos/sales",
     "/pos/menu",
     "/payments",
     "/daily-closing",

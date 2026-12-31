@@ -21,7 +21,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { user } = useAuth();
   const posStatus = useQuery({ ...posRuntimeStatusOptions, enabled: Boolean(user) });
   const filterDisabledPos = <T extends { url: string }>(items: T[]): T[] =>
-    items.filter((item) => item.url !== "/pos" && item.url !== "/pos/" || posStatus.data?.enabled === true);
+    items.filter((item) => !["/pos", "/pos/", "/pos/sales"].includes(item.url) || posStatus.data?.enabled === true);
   const navMain = filterDisabledPos(filterNavItemsForRole(NavLinksData.navMain, user?.role as UserRole | undefined));
   const navSecondary = filterDisabledPos([
     ...filterNavItemsForRole(

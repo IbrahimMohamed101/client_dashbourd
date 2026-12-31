@@ -146,6 +146,60 @@ export async function listPosSales(): Promise<PosInvoice[]> {
   const res = await api.get<{ data: PosInvoice[] }>(base + "/sales");
   return res.data.data;
 }
+/** A sales-log row: the frozen invoice plus what came back from it so far. */
+export type PosRefundStatus = "none" | "partial" | "full";
+export type PosSaleRow = PosInvoice & {
+  businessDate: string;
+  refundStatus: PosRefundStatus;
+  refundedHalalas: number;
+  refundCount: number;
+};
+export type PosPagination = { page: number; limit: number; total: number; pages: number };
+export type PosSalesQuery = {
+  from?: string; to?: string; q?: string; channel?: string;
+  payment?: string; refund?: string; page?: number;
+};
+export type PosSalesHistory = {
+  items: PosSaleRow[];
+  summary: { invoiceCount: number; grossHalalas: number; refundedHalalas: number; netHalalas: number;
+    cashHalalas: number; networkHalalas: number; appHalalas: number };
+  pagination: PosPagination;
+  /** allDates: the search named a document, so the chosen days were ignored. */
+  range: { from: string; to: string; allDates: boolean };
+  currentBusinessDate: string;
+  /** What this login may return; the server enforces it again on every refund. */
+  refundScope: "none" | "same_day" | "any_day";
+};
+export type PosRefundHistory = {
+  items: PosRefund[];
+  summary: { refundCount: number; grossHalalas: number };
+  pagination: PosPagination;
+  range: { from: string; to: string };
+  currentBusinessDate: string;
+};
+export type PosAuditEvent = {
+  _id: string; event: string; at: string; refundId: string | null;
+  actor: Partial<PosActor>; details: Record<string, unknown>;
+};
+const withoutBlanks = (query: PosSalesQuery) =>
+  Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined && value !== ""));
+export async function searchPosSales(query: PosSalesQuery): Promise<PosSalesHistory> {
+  const res = await api.get<{ data: PosSalesHistory }>(base + "/sales-history", { params: withoutBlanks(query) });
+  return res.data.data;
+}
+export async function searchPosRefunds(query: Pick<PosSalesQuery, "from" | "to" | "page">): Promise<PosRefundHistory> {
+  const res = await api.get<{ data: PosRefundHistory }>(base + "/refunds", { params: withoutBlanks(query) });
+  return res.data.data;
+}
+export async function getPosSaleTimeline(id: string): Promise<{ events: PosAuditEvent[]; refunds: PosRefund[] }> {
+  const res = await api.get<{ data: { events: PosAuditEvent[]; refunds: PosRefund[] } }>(
+    base + "/sales/" + encodeURIComponent(id) + "/timeline"
+  );
+  return res.data.data;
+}
+export async function recordPosReprint(kind: "sale" | "refund", id: string): Promise<void> {
+  await api.post(base + (kind === "sale" ? "/sales/" : "/refunds/") + encodeURIComponent(id) + "/reprints");
+}
 export async function getPosSale(id: string): Promise<PosInvoice> {
   const res = await api.get<{ data: PosInvoice }>(base + "/sales/" + encodeURIComponent(id));
   return res.data.data;

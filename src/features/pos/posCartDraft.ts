@@ -79,7 +79,8 @@ function cleanLine(value: unknown): PosCartLine | null {
   return { ...selection, id: line.id, quantity: line.quantity };
 }
 
-function currentLine(line: PosCartLine, catalog: PublishedPosCatalog): PosCartLine | null {
+/** The same line on the current menu, or null when any part of it is no longer sold. */
+export function currentLine(line: PosCartLine, catalog: PublishedPosCatalog): PosCartLine | null {
   const product = catalog.products.find((item) => item.id === line.product.id && item.active !== false);
   const variant = product?.variants.find((item) => item.id === line.variant.id);
   if (!product || !variant

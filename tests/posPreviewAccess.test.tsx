@@ -26,6 +26,7 @@ describe("POS preview access", () => {
       expect(canRoleAccessRoute(role, "/pos")).toBe(true);
       expect(canRoleAccessRoute(role, "/pos/")).toBe(true);
       expect(canRoleAccessRoute(role, "/pos/menu")).toBe(true);
+      expect(canRoleAccessRoute(role, "/pos/sales")).toBe(true);
       expect(filterNavItemsForRole(NavLinksData.navMain, role)).toContainEqual(
         expect.objectContaining({ url: "/pos" })
       );
@@ -37,6 +38,7 @@ describe("POS preview access", () => {
       undefined,
     ] as const) {
       expect(canRoleAccessRoute(role, "/pos")).toBe(false);
+      expect(canRoleAccessRoute(role, "/pos/sales")).toBe(false);
       expect(
         filterNavItemsForRole(NavLinksData.navMain, role)
       ).not.toContainEqual(expect.objectContaining({ url: "/pos" }));
