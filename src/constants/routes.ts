@@ -30,6 +30,7 @@ const SUPERADMIN_ROUTES = [
   "/restaurant-hours",
   "/pickup-branches",
   "/notifications",
+  "/shift-handover",
   "/profile",
 ];
 
@@ -57,6 +58,7 @@ const ADMIN_ROUTES = [
   "/restaurant-hours",
   "/pickup-branches",
   "/notifications",
+  "/shift-handover",
   "/profile",
 ];
 
@@ -66,10 +68,11 @@ const KITCHEN_ROUTES = [
   "/one-time-orders",
   "/menu",
   "/premium-meals",
+  "/shift-handover",
   "/profile",
 ];
 
-const COURIER_ROUTES = ["/delivery", "/operations", "/profile"];
+const COURIER_ROUTES = ["/delivery", "/operations", "/shift-handover", "/profile"];
 
 const RESTAURANT_ROUTES = [
   "/daily-closing",
@@ -85,6 +88,7 @@ const RESTAURANT_ROUTES = [
   "/delivery",
   "/menu",
   "/premium-meals",
+  "/shift-handover",
   "/profile",
 ];
 

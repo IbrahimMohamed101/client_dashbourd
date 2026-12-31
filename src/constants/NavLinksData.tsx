@@ -5,6 +5,7 @@ import {
   Bell,
   BookOpen,
   Boxes,
+  CalendarClock,
   CalendarPlus,
   ChartNoAxesCombined,
   ChefHat,
@@ -55,6 +56,11 @@ export const NavLinksData = {
       title: "تقفيلة الكاشير",
       url: "/daily-closing",
       icon: <ClipboardCheck />,
+    },
+    {
+      title: "تسليم الشيفت",
+      url: "/shift-handover",
+      icon: <CalendarClock />,
     },
     {
       title: "موظفو المطعم",

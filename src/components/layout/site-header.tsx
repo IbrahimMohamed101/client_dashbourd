@@ -1,6 +1,7 @@
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { AppBreadcrumb } from "@/components/layout/app-breadcrumb"
+import { ShiftReminder } from "@/features/shift-handover/ShiftReminder"
 
 export function SiteHeader() {
   return (
@@ -12,6 +13,7 @@ export function SiteHeader() {
           className="mx-2 data-[orientation=vertical]:h-4"
         />
         <AppBreadcrumb />
+        <ShiftReminder />
       </div>
     </header>
   )

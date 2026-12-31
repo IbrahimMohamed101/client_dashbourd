@@ -28,6 +28,7 @@ test("navPermissions.test", () => {
     "/pos",
     "/pos/menu",
     "/daily-closing",
+    "/shift-handover",
     "/landing-leads",
     "/addons",
     "/subscriptions",
@@ -54,6 +55,7 @@ test("navPermissions.test", () => {
   ).map((item) => item.url);
 
   assert.deepEqual(kitchenUrls, [
+    "/shift-handover",
     "/addons",
     "/operations",
     "/menu",
@@ -63,7 +65,7 @@ test("navPermissions.test", () => {
   assert.equal(kitchenUrls.includes("/users"), false);
   assert.equal(kitchenUrls.includes("/delivery"), false);
 
-  assert.deepEqual(navMainUrlsForRole("courier"), ["/operations", "/delivery"]);
+  assert.deepEqual(navMainUrlsForRole("courier"), ["/shift-handover", "/operations", "/delivery"]);
   assert.equal(navMainUrlsForRole("courier").includes("/operations"), true);
 
   assert.deepEqual(navMainUrlsForRole("admin"), [
@@ -72,6 +74,7 @@ test("navPermissions.test", () => {
     "/pos/menu",
     "/payments",
     "/daily-closing",
+    "/shift-handover",
     "/restaurant-staff",
     "/accounting",
     "/landing-leads",
