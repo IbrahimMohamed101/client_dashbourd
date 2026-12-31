@@ -271,6 +271,11 @@ export function candidateReason(candidate: MealPlannerCatalogCandidate) {
 
 export function issueText(issue: MealPlannerValidationIssue) {
   const code = String(issue.code || "");
+  if (code === "MEAL_BUILDER_ITEM_CLOSED") {
+    const name = issue.itemName as { ar?: string; en?: string } | undefined;
+    const label = name?.ar || name?.en || String(issue.itemKey || "");
+    return `«${label}» مقفول ولن يظهر للعملاء حتى تفتحه؛ هذا لا يمنع النشر`;
+  }
   return ERROR_MESSAGES[code] || issue.message || "توجد مشكلة تحتاج مراجعة";
 }
 
@@ -320,6 +325,10 @@ export const ERROR_MESSAGES: Record<string, string> = {
   MEAL_BUILDER_DRAFT_NOT_FOUND: "لا توجد تغييرات غير منشورة",
   MEAL_BUILDER_VALIDATION_ERROR: "بيانات الكارت غير صالحة وتحتاج مراجعة",
   MEAL_BUILDER_VALIDATION_FAILED: "لا يمكن النشر قبل إصلاح الأخطاء",
+  MEAL_PLANNER_ITEM_NOT_FOUND: "الصنف غير موجود في المنيو المنشور؛ حدّث الصفحة",
+  MEAL_PLANNER_ITEM_DUPLICATE: "يوجد صنف بنفس الاسم؛ اختره من القائمة بدل إنشائه مرة أخرى",
+  MEAL_PLANNER_ITEM_NAME_REQUIRED: "اكتب اسم الصنف",
+  MEAL_PLANNER_CATALOG_ITEM_CLOSED: "الصنف مقفول من الكتالوج؛ افتحه من الكتالوج أولًا",
   MEAL_BUILDER_CONFLICT: "حدث تعارض، أعد تحميل الصفحة",
   MEAL_BUILDER_INTERNAL_ERROR: "حدث خطأ غير متوقع",
 };

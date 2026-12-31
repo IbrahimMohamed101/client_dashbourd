@@ -1,4 +1,5 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SUBSCRIPTION_MENU_INVALIDATION_KEYS } from "@/hooks/menu/menuProductInvalidation";
 import { useMutationWithToast } from "@/hooks/useMutationWithToast";
 import {
   fetchMenuOptions,
@@ -20,6 +21,10 @@ import type {
 } from "@/types/menuTypes";
 
 const OPTIONS_KEY = "menu.options";
+const OPTION_INVALIDATION_KEYS = [
+  [OPTIONS_KEY],
+  ...SUBSCRIPTION_MENU_INVALIDATION_KEYS,
+];
 
 export const menuOptionsQueryOptions = (params: MenuOptionListParams = {}) =>
   queryOptions({
@@ -54,7 +59,7 @@ export const useCreateMenuOptionMutation = () =>
   useMutationWithToast({
     mutationFn: (data: CreateMenuOptionPayload) => fetchCreateMenuOption(data),
     successMessage: "تم إنشاء الخيار بنجاح",
-    invalidateKeys: [[OPTIONS_KEY]],
+    invalidateKeys: OPTION_INVALIDATION_KEYS,
   });
 
 export const useUpdateMenuOptionMutation = () =>
@@ -62,7 +67,7 @@ export const useUpdateMenuOptionMutation = () =>
     mutationFn: ({ id, data }: { id: string; data: UpdateMenuOptionPayload }) =>
       fetchUpdateMenuOption(id, data),
     successMessage: "تم تحديث الخيار بنجاح",
-    invalidateKeys: [[OPTIONS_KEY]],
+    invalidateKeys: OPTION_INVALIDATION_KEYS,
   });
 
 export const useDeleteMenuOptionMutation = () => {
@@ -71,7 +76,7 @@ export const useDeleteMenuOptionMutation = () => {
   return useMutationWithToast({
     mutationFn: (id: string) => fetchDeleteMenuOption(id),
     successMessage: "تم حذف الخيار بنجاح",
-    invalidateKeys: [[OPTIONS_KEY]],
+    invalidateKeys: OPTION_INVALIDATION_KEYS,
     onSuccess: (_, id) => {
       queryClient.setQueriesData<MenuOptionsResponse>(
         { queryKey: [OPTIONS_KEY] },
@@ -85,7 +90,7 @@ export const useReorderMenuOptionsMutation = () =>
   useMutationWithToast({
     mutationFn: (items: ReorderItem[]) => fetchReorderMenuOptions(items),
     successMessage: "تم إعادة ترتيب الخيارات",
-    invalidateKeys: [[OPTIONS_KEY]],
+    invalidateKeys: OPTION_INVALIDATION_KEYS,
   });
 
 export const useToggleMenuOptionAvailabilityMutation = () =>
@@ -93,7 +98,7 @@ export const useToggleMenuOptionAvailabilityMutation = () =>
     mutationFn: ({ id, isAvailable }: { id: string; isAvailable: boolean }) =>
       fetchUpdateMenuOptionAvailability(id, isAvailable),
     successMessage: "تم تحديث حالة توفر الخيار",
-    invalidateKeys: [[OPTIONS_KEY]],
+    invalidateKeys: OPTION_INVALIDATION_KEYS,
   });
 
 export const useToggleMenuOptionActiveMutation = () =>
@@ -101,5 +106,5 @@ export const useToggleMenuOptionActiveMutation = () =>
     mutationFn: ({ id, isVisible }: { id: string; isVisible: boolean }) =>
       fetchToggleMenuOptionActive(id, isVisible),
     successMessage: "تم تحديث حالة تفعيل الخيار",
-    invalidateKeys: [[OPTIONS_KEY]],
+    invalidateKeys: OPTION_INVALIDATION_KEYS,
   });
