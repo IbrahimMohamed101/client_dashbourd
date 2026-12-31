@@ -10,6 +10,8 @@ type Signature = {
   employeeId: string; name: string; at: string; pinVerified: boolean;
   /** Dashboard login used to sign; the API sends it to managers only. */
   account?: string | null;
+  /** Cash this person counted in the drawer; null on shifts signed before it was asked for. */
+  cashHalala: number | null;
 };
 export type Shift = {
   id: string; shiftDate: string; shiftId: string; startsAt: string; opensAt: string; endsAt: string;
@@ -55,10 +57,10 @@ export const shiftSettingsOptions = queryOptions({
 });
 export const saveShiftSettings = (input: ShiftSettingsInput) => api.put(base + "/settings", input);
 export const handOverShift = (shift: Shift, body: Signing & {
-  items: Omit<ShiftItem, "title">[]; notes: string;
+  items: Omit<ShiftItem, "title">[]; notes: string; cashHalala: number;
 }) => api.post(shiftUrl(shift) + "/hand-over", body);
 export const receiveShift = (shift: Shift, body: Signing & {
-  findings: ShiftFinding[]; notes: string;
+  findings: ShiftFinding[]; notes: string; cashHalala?: number;
 }) => api.post(shiftUrl(shift) + "/receive", body);
 
 export const shiftErrorMessage = (cause: unknown) => {
@@ -74,9 +76,18 @@ export const shiftHoursLabel = (shift: Shift) =>
 export const formatShiftDay = (date: string) => new Date(date + "T12:00:00Z").toLocaleDateString(
   "ar-SA-u-ca-gregory-nu-latn", { timeZone: KSA, weekday: "long", day: "numeric", month: "long" });
 
+export const formatCash = (halala: number) => `${(halala / 100).toLocaleString("en-US", {
+  minimumFractionDigits: halala % 100 ? 2 : 0 })} ريال`;
+/** Receiver's count minus the sender's: negative is a shortage. */
+export const cashDifference = (shift: Shift) => shift.received && shift.received.cashHalala !== null
+  ? shift.received.cashHalala - (shift.handedOver?.cashHalala ?? 0) : 0;
+export const cashDifferenceLabel = (difference: number) =>
+  `الكاش ${difference < 0 ? "ناقص" : "زيادة"} ${formatCash(Math.abs(difference))}`;
+
 export const needsAction = (shift: Shift) => ["due", "overdue", "awaiting"].includes(shift.state);
 /** What a manager opens the history to find. */
 export const hasProblem = (shift: Shift) => ["missed", "unreceived"].includes(shift.state)
   || shift.items.some(item => item.status === "issue")
   || Boolean(shift.received?.findings.length)
+  || cashDifference(shift) !== 0
   || Boolean(shift.handedOver?.lateMinutes);
