@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
+import { SUBSCRIPTION_MENU_INVALIDATION_KEYS } from "@/hooks/menu/menuProductInvalidation";
 import { canManageMealBuilder } from "@/lib/rolePermissions";
 import type {
   MealPlannerCardActionResponseV2,
@@ -70,6 +71,7 @@ import {
 import { MealPlannerCardDialogV2 } from "./MealPlannerCardDialogV2";
 import { MealPlannerCardGridV2 } from "./MealPlannerCardGridV2";
 import { MealPlannerItemsDialogV2 } from "./MealPlannerItemsDialogV2";
+import { MealPlannerLiveItemsPanel } from "./MealPlannerLiveItemsPanel";
 import {
   issueText,
   mealPlannerErrorMessage,
@@ -338,7 +340,7 @@ export function MealPlannerWorkspaceV2({
       }
       applyAction(response, cardType === "option_family");
       setManageTarget(null);
-      toast.success("تم حفظ عناصر الكارت");
+      toast.success("تم حفظ عناصر الكارت في المسودة؛ انشرها لتظهر للعملاء");
     } catch (error) {
       toast.error(mealPlannerErrorMessage(error, "تعذر حفظ عناصر الكارت"));
       throw error;
@@ -396,6 +398,9 @@ export function MealPlannerWorkspaceV2({
       setPublishOpen(false);
       setPublishNotes("");
       await reloadAuthoritative();
+      SUBSCRIPTION_MENU_INVALIDATION_KEYS.forEach((queryKey) => {
+        void queryClient.invalidateQueries({ queryKey });
+      });
       toast.success("تم نشر تغييرات منشئ الوجبات بنجاح");
     } catch (error) {
       toast.error(mealPlannerErrorMessage(error, "تعذر نشر التغييرات"));
@@ -526,6 +531,11 @@ export function MealPlannerWorkspaceV2({
           <span>المشكلات: {allIssues.length}</span>
         </div>
       </header>
+
+      <MealPlannerLiveItemsPanel
+        canWrite={canWrite}
+        onItemAdded={() => void reloadAuthoritative()}
+      />
 
       <div className="grid gap-3 rounded-2xl border bg-card p-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
         <div className="relative">

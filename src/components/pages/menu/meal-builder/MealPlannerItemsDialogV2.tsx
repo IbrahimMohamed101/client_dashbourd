@@ -101,8 +101,8 @@ export function MealPlannerItemsDialogV2({
           <DialogHeader className="text-right">
             <DialogTitle>إدارة عناصر «{sectionTitle(section)}»</DialogTitle>
             <DialogDescription className="text-right leading-6">
-              فعّل العناصر التي تريد ظهورها للعميل، وألغِ التحديد لتعطيلها من اختيار الاشتراك.
-              هذا لا يحذف أي منتج أو خيار من المنيو، والحفظ يتم والتحقق منه من الـBackend قبل اعتماد المسودة.
+              اختر عناصر الكارت. الحفظ هنا في المسودة فقط، ولا يظهر للعملاء إلا بعد «مراجعة ونشر».
+              لقفل صنف أو فتحه فورًا استخدم «فتح وقفل الأصناف».
             </DialogDescription>
           </DialogHeader>
 
@@ -150,7 +150,7 @@ export function MealPlannerItemsDialogV2({
               ) : (
                 <Check className="size-4" />
               )}
-              حفظ الظهور
+              حفظ في المسودة
             </Button>
           </DialogFooter>
         </DialogContent>
