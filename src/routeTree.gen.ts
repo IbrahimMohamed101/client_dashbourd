@@ -16,6 +16,7 @@ import { Route as ProtectedZonesIndexRouteImport } from './routes/_protected/zon
 import { Route as ProtectedUsersIndexRouteImport } from './routes/_protected/users/index'
 import { Route as ProtectedSubscriptionsIndexRouteImport } from './routes/_protected/subscriptions/index'
 import { Route as ProtectedSubscriptionAuditIndexRouteImport } from './routes/_protected/subscription-audit/index'
+import { Route as ProtectedShiftHandoverIndexRouteImport } from './routes/_protected/shift-handover/index'
 import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
 import { Route as ProtectedRetentionReportsIndexRouteImport } from './routes/_protected/retention-reports/index'
 import { Route as ProtectedRestaurantStaffIndexRouteImport } from './routes/_protected/restaurant-staff/index'
@@ -93,6 +94,12 @@ const ProtectedSubscriptionAuditIndexRoute =
   ProtectedSubscriptionAuditIndexRouteImport.update({
     id: '/subscription-audit/',
     path: '/subscription-audit/',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
+const ProtectedShiftHandoverIndexRoute =
+  ProtectedShiftHandoverIndexRouteImport.update({
+    id: '/shift-handover/',
+    path: '/shift-handover/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
 const ProtectedSettingsIndexRoute = ProtectedSettingsIndexRouteImport.update({
@@ -368,6 +375,7 @@ export interface FileRoutesByFullPath {
   '/restaurant-staff/': typeof ProtectedRestaurantStaffIndexRoute
   '/retention-reports/': typeof ProtectedRetentionReportsIndexRoute
   '/settings/': typeof ProtectedSettingsIndexRoute
+  '/shift-handover/': typeof ProtectedShiftHandoverIndexRoute
   '/subscription-audit/': typeof ProtectedSubscriptionAuditIndexRoute
   '/subscriptions/': typeof ProtectedSubscriptionsIndexRoute
   '/users/': typeof ProtectedUsersIndexRoute
@@ -418,6 +426,7 @@ export interface FileRoutesByTo {
   '/restaurant-staff': typeof ProtectedRestaurantStaffIndexRoute
   '/retention-reports': typeof ProtectedRetentionReportsIndexRoute
   '/settings': typeof ProtectedSettingsIndexRoute
+  '/shift-handover': typeof ProtectedShiftHandoverIndexRoute
   '/subscription-audit': typeof ProtectedSubscriptionAuditIndexRoute
   '/subscriptions': typeof ProtectedSubscriptionsIndexRoute
   '/users': typeof ProtectedUsersIndexRoute
@@ -470,6 +479,7 @@ export interface FileRoutesById {
   '/_protected/restaurant-staff/': typeof ProtectedRestaurantStaffIndexRoute
   '/_protected/retention-reports/': typeof ProtectedRetentionReportsIndexRoute
   '/_protected/settings/': typeof ProtectedSettingsIndexRoute
+  '/_protected/shift-handover/': typeof ProtectedShiftHandoverIndexRoute
   '/_protected/subscription-audit/': typeof ProtectedSubscriptionAuditIndexRoute
   '/_protected/subscriptions/': typeof ProtectedSubscriptionsIndexRoute
   '/_protected/users/': typeof ProtectedUsersIndexRoute
@@ -522,6 +532,7 @@ export interface FileRouteTypes {
     | '/restaurant-staff/'
     | '/retention-reports/'
     | '/settings/'
+    | '/shift-handover/'
     | '/subscription-audit/'
     | '/subscriptions/'
     | '/users/'
@@ -572,6 +583,7 @@ export interface FileRouteTypes {
     | '/restaurant-staff'
     | '/retention-reports'
     | '/settings'
+    | '/shift-handover'
     | '/subscription-audit'
     | '/subscriptions'
     | '/users'
@@ -623,6 +635,7 @@ export interface FileRouteTypes {
     | '/_protected/restaurant-staff/'
     | '/_protected/retention-reports/'
     | '/_protected/settings/'
+    | '/_protected/shift-handover/'
     | '/_protected/subscription-audit/'
     | '/_protected/subscriptions/'
     | '/_protected/users/'
@@ -696,6 +709,13 @@ declare module '@tanstack/react-router' {
       path: '/subscription-audit'
       fullPath: '/subscription-audit/'
       preLoaderRoute: typeof ProtectedSubscriptionAuditIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/shift-handover/': {
+      id: '/_protected/shift-handover/'
+      path: '/shift-handover'
+      fullPath: '/shift-handover/'
+      preLoaderRoute: typeof ProtectedShiftHandoverIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/settings/': {
@@ -1026,6 +1046,7 @@ interface ProtectedRouteRouteChildren {
   ProtectedRestaurantStaffIndexRoute: typeof ProtectedRestaurantStaffIndexRoute
   ProtectedRetentionReportsIndexRoute: typeof ProtectedRetentionReportsIndexRoute
   ProtectedSettingsIndexRoute: typeof ProtectedSettingsIndexRoute
+  ProtectedShiftHandoverIndexRoute: typeof ProtectedShiftHandoverIndexRoute
   ProtectedSubscriptionAuditIndexRoute: typeof ProtectedSubscriptionAuditIndexRoute
   ProtectedSubscriptionsIndexRoute: typeof ProtectedSubscriptionsIndexRoute
   ProtectedUsersIndexRoute: typeof ProtectedUsersIndexRoute
@@ -1076,6 +1097,7 @@ const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
   ProtectedRestaurantStaffIndexRoute: ProtectedRestaurantStaffIndexRoute,
   ProtectedRetentionReportsIndexRoute: ProtectedRetentionReportsIndexRoute,
   ProtectedSettingsIndexRoute: ProtectedSettingsIndexRoute,
+  ProtectedShiftHandoverIndexRoute: ProtectedShiftHandoverIndexRoute,
   ProtectedSubscriptionAuditIndexRoute: ProtectedSubscriptionAuditIndexRoute,
   ProtectedSubscriptionsIndexRoute: ProtectedSubscriptionsIndexRoute,
   ProtectedUsersIndexRoute: ProtectedUsersIndexRoute,

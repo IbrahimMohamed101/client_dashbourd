@@ -38,6 +38,7 @@ test("roleRoutes.test", () => {
     "/restaurant-hours",
     "/pickup-branches",
     "/notifications",
+    "/shift-handover",
     "/profile",
   ];
 
@@ -70,13 +71,14 @@ test("roleRoutes.test", () => {
     "/one-time-orders",
     "/menu",
     "/premium-meals",
+    "/shift-handover",
     "/profile",
   ]);
   assert.equal(KITCHEN_ROUTES.includes("/manual-deduction"), false);
   assert.equal(KITCHEN_ROUTES.includes("/users"), false);
   assert.equal(KITCHEN_ROUTES.includes("/delivery"), false);
 
-  assert.deepEqual(COURIER_ROUTES, ["/delivery", "/operations", "/profile"]);
+  assert.deepEqual(COURIER_ROUTES, ["/delivery", "/operations", "/shift-handover", "/profile"]);
   assert.equal(COURIER_ROUTES.includes("/operations"), true);
   assert.equal(COURIER_ROUTES.includes("/one-time-orders"), false);
 
@@ -94,6 +96,7 @@ test("roleRoutes.test", () => {
     "/delivery",
     "/menu",
     "/premium-meals",
+    "/shift-handover",
     "/profile",
   ]);
   assert.deepEqual(RESTAURANT_DENIED_ROUTES, []);
@@ -177,6 +180,9 @@ test("roleRoutes.test", () => {
   assert.equal(canRoleAccessRoute(UserRoles.RESTAURANT, "/payments"), false);
   assert.equal(canRoleAccessRoute(UserRoles.RESTAURANT, "/settings"), false);
   assert.equal(canRoleAccessRoute(UserRoles.RESTAURANT, "/pickup-branches"), false);
+  for (const role of Object.values(UserRoles)) {
+    assert.equal(canRoleAccessRoute(role, "/shift-handover"), true, role + " must reach the shift handover");
+  }
   assert.equal(canRoleAccessRoute("unknown" as UserRole, "/dashboard"), false);
   assert.equal(canRoleAccessRoute(undefined, "/dashboard"), false);
 });

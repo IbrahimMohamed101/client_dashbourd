@@ -3,6 +3,7 @@ export const routeTranslations: Record<string, string> = {
   pos: "نقطة البيع",
   "restaurant-staff": "موظفو المطعم",
   "daily-closing": "التقفيلة اليومية",
+  "shift-handover": "تسليم الشيفت",
   "manual-deduction": "خصم الوجبات",
   "landing-leads": "طلبات الاشتراك من الموقع",
   "subscription-audit": "مراجعة خصم الوجبات",
