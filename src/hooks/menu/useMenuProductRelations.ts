@@ -1,3 +1,4 @@
+import { SUBSCRIPTION_MENU_INVALIDATION_KEYS } from "@/hooks/menu/menuProductInvalidation";
 import { useMutationWithToast } from "@/hooks/useMutationWithToast";
 import {
   fetchLinkGroupsToProduct,
@@ -14,7 +15,10 @@ import type {
 } from "@/types/menuTypes";
 
 const PRODUCTS_KEY = "menu.products";
-const PRODUCTS_QUERIES_KEY = [PRODUCTS_KEY];
+const PRODUCT_RELATION_INVALIDATION_KEYS = [
+  [PRODUCTS_KEY],
+  ...SUBSCRIPTION_MENU_INVALIDATION_KEYS,
+];
 
 export const useLinkGroupsToProductMutation = () =>
   useMutationWithToast({
@@ -26,7 +30,7 @@ export const useLinkGroupsToProductMutation = () =>
       data: LinkGroupsPayload;
     }) => fetchLinkGroupsToProduct(productId, data),
     successMessage: "تم تحديث مجموعات المنتج",
-    invalidateKeys: [PRODUCTS_QUERIES_KEY],
+    invalidateKeys: PRODUCT_RELATION_INVALIDATION_KEYS,
   });
 
 export const useUpdateSelectionRulesMutation = () =>
@@ -41,7 +45,7 @@ export const useUpdateSelectionRulesMutation = () =>
       data: UpdateSelectionRulesPayload;
     }) => fetchUpdateSelectionRules(productId, groupId, data),
     successMessage: "تم تحديث قواعد الاختيار",
-    invalidateKeys: [PRODUCTS_QUERIES_KEY],
+    invalidateKeys: PRODUCT_RELATION_INVALIDATION_KEYS,
   });
 
 export const useLinkOptionsToGroupMutation = () =>
@@ -56,7 +60,7 @@ export const useLinkOptionsToGroupMutation = () =>
       data: LinkOptionsPayload;
     }) => fetchLinkOptionsToGroup(productId, groupId, data),
     successMessage: "تم تحديث خيارات المنتج",
-    invalidateKeys: [PRODUCTS_QUERIES_KEY],
+    invalidateKeys: PRODUCT_RELATION_INVALIDATION_KEYS,
   });
 
 export const useUpdateOptionOverrideMutation = () =>
@@ -73,7 +77,7 @@ export const useUpdateOptionOverrideMutation = () =>
       data: UpdateOptionOverridePayload;
     }) => fetchUpdateOptionOverride(productId, groupId, optionId, data),
     successMessage: "تم تحديث إعدادات الخيار داخل المنتج",
-    invalidateKeys: [PRODUCTS_QUERIES_KEY],
+    invalidateKeys: PRODUCT_RELATION_INVALIDATION_KEYS,
   });
 
 export const useUpdateOptionAvailabilityInProductMutation = () =>
@@ -90,5 +94,5 @@ export const useUpdateOptionAvailabilityInProductMutation = () =>
       isAvailable: boolean;
     }) => fetchUpdateOptionAvailabilityInProduct(productId, groupId, optionId, isAvailable),
     successMessage: "تم تحديث توفر الخيار داخل المنتج",
-    invalidateKeys: [PRODUCTS_QUERIES_KEY],
+    invalidateKeys: PRODUCT_RELATION_INVALIDATION_KEYS,
   });
