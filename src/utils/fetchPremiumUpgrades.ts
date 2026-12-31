@@ -36,13 +36,15 @@ export const defaultPremiumUpgradeListFilters: PremiumUpgradeListFilters = {
 
 export const defaultPremiumUpgradeSourceFilters: PremiumUpgradeSourceFilters = {
   q: "",
-  kind: "product",
+  kind: "option",
   status: "active",
   page: 1,
   limit: 20,
 };
 
 const premiumErrorMessages: Record<string, string> = {
+  PREMIUM_SOURCE_NOT_IN_MEAL:
+    "الصنف ده مش بروتين في وجبة الاشتراك، فمش هيظهر للعميل. ضيفه كبروتين للوجبة الأول وبعدها اختاره من «خيار داخل وجبة».",
   PREMIUM_SOURCE_NOT_FOUND: "المصدر المحدد لم يعد موجودًا",
   PREMIUM_SOURCE_NOT_SELECTABLE: "المصدر المحدد غير متاح للاشتراكات",
   PREMIUM_SOURCE_RELATION_AMBIGUOUS:

@@ -47,7 +47,7 @@ type LinkFormState = {
 };
 
 const defaultLinkForm: LinkFormState = {
-  kind: "product",
+  kind: "option",
   selectedSource: null,
   upgradePriceSarInput: "0",
   currency: "SAR",
@@ -170,8 +170,8 @@ function CandidateLinkDialogContent({
               value={form.kind}
               onValueChange={updateKind}
               options={[
-                ["product", "منتج كامل"],
                 ["option", "خيار داخل وجبة"],
+                ["product", "منتج كامل"],
               ]}
             />
 
