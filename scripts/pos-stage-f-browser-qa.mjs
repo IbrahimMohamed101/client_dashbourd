@@ -223,6 +223,30 @@ try {
         if (fault === "abort-after") return route.abort("failed");
         return route.fulfill(json({ status: true, data: invoice }));
       }
+      if (path.endsWith("/api/dashboard/pos/sales-history")) {
+        const sum = (rows) => rows.reduce((total, row) => total + row.totals.grossHalalas, 0);
+        const refundedFor = (id) => sum(refunds.filter(row => row.invoiceId === id));
+        const items = invoices.map(row => {
+          const refundedHalalas = refundedFor(row._id);
+          return { ...row, businessDate: row.issuedAt.slice(0, 10), refundedHalalas,
+            refundCount: refundedHalalas ? 1 : 0,
+            refundStatus: !refundedHalalas ? "none"
+              : refundedHalalas >= row.totals.grossHalalas ? "full" : "partial" };
+        });
+        const grossHalalas = sum(items);
+        const refundedHalalas = items.reduce((total, row) => total + row.refundedHalalas, 0);
+        const day = items[0]?.businessDate ?? "2026-11-07";
+        return route.fulfill(json({ status: true, data: { items,
+          summary: { invoiceCount: items.length, grossHalalas, refundedHalalas,
+            netHalalas: grossHalalas - refundedHalalas, cashHalalas: 0,
+            networkHalalas: grossHalalas, appHalalas: 0 },
+          pagination: { page: 1, limit: 25, total: items.length, pages: 1 },
+          range: { from: day, to: day, allDates: false },
+          currentBusinessDate: day, refundScope: "same_day" } }));
+      }
+      if (/\/api\/dashboard\/pos\/sales\/[a-f0-9]{24}\/timeline$/.test(path)) {
+        return route.fulfill(json({ status: true, data: { events: [], refunds: refunds } }));
+      }
       if (path.endsWith("/api/dashboard/pos/sales") && method === "GET") {
         return route.fulfill(json({ status: true, data: invoices }));
       }
@@ -308,10 +332,10 @@ try {
       assert.equal(await cart.getByRole("listitem").count(), 0, "Cart clears after saved sale");
       await receipt.getByRole("button", { name: "طلب جديد" }).click();
       await page.getByRole("button", { name: "أقسام نقطة البيع" }).click();
-      await page.getByRole("menuitem", { name: "الطلبات والفواتير" }).click();
-      await page.getByRole("button", { name: "عرض / مرتجع" }).click();
+      await page.getByRole("menuitem", { name: "سجل المبيعات" }).click();
+      await page.getByRole("button", { name: "تفاصيل STG-000001" }).click();
       const detail = page.getByRole("dialog", { name: /فاتورة STG-000001/ });
-      await detail.getByRole("button", { name: "تسجيل مرتجع" }).click();
+      await detail.getByRole("button", { name: "استرجاع", exact: true }).click();
       const refundDialog = page.getByRole("dialog", { name: /مرتجع الفاتورة STG-000001/ });
       await refundDialog.waitFor();
       await refundDialog.getByRole("spinbutton", { name: "كمية مرتجع مياه" }).fill("1");
@@ -320,7 +344,7 @@ try {
       const register = refundDialog.getByRole("button", { name: "تسجيل المرتجع" });
       assert.equal(await register.isEnabled(), true);
       await register.click();
-      await page.getByText(/تم تسجيل الإشعار الدائن STG-R-000001/).waitFor();
+      await page.getByText(/اتسجل المرتجع STG-R-000001/).waitFor();
       assert.equal(refunds.length, 1, "One refund document for selected invoice");
       // Browser regression: final catalog 409 is not allowed to lock the
       // cashier even when the cart changes and the page gets reloaded.
@@ -418,10 +442,10 @@ try {
         await page.goto(base + "/pos", { waitUntil: "domcontentloaded" });
         await page.getByTestId("pos-sale-viewport").waitFor();
         await page.getByRole("button", { name: "أقسام نقطة البيع" }).click();
-        await page.getByRole("menuitem", { name: "الطلبات والفواتير" }).click();
-        await page.getByRole("button", { name: "عرض / مرتجع" }).first().click();
+        await page.getByRole("menuitem", { name: "سجل المبيعات" }).click();
+        await page.getByRole("button", { name: "تفاصيل STG-000001" }).first().click();
         const detail = page.getByRole("dialog", { name: /فاتورة STG-000001/ });
-        await detail.getByRole("button", { name: "تسجيل مرتجع" }).click();
+        await detail.getByRole("button", { name: "استرجاع", exact: true }).click();
         const form = page.getByRole("dialog", { name: /مرتجع الفاتورة STG-000001/ });
         await form.waitFor();
         await form.getByRole("spinbutton", { name: "كمية مرتجع مياه" }).fill("1");
@@ -435,7 +459,7 @@ try {
       await refundForm.getByRole("button", { name: "تسجيل المرتجع" }).click();
       await refundForm.getByText(/تغيرت الكمية المتاحة/).waitFor();
       await refundForm.getByRole("button", { name: "تسجيل المرتجع" }).click();
-      await page.getByText(/تم تسجيل الإشعار الدائن STG-R-000001/).waitFor();
+      await page.getByText(/اتسجل المرتجع STG-R-000001/).waitFor();
       assert.equal(refunds.length, 1, "409 rejection must release refund key");
 
       // Unknown response after a committed refund: SAME key retry yields 1.
@@ -444,7 +468,7 @@ try {
       await refundForm.getByRole("button", { name: "تسجيل المرتجع" }).click();
       await refundForm.getByRole("button", { name: "إعادة المحاولة" }).waitFor();
       await refundForm.getByRole("button", { name: "إعادة المحاولة" }).click();
-      await page.getByText(/تم تسجيل الإشعار الدائن STG-R-000001/).waitFor();
+      await page.getByText(/اتسجل المرتجع STG-R-000001/).waitFor();
       assert.equal(refunds.length, 1, "refund timeout/retry cannot duplicate partial refund");
 
       // Unknown response after commit, user presses Cancel: original refund
@@ -454,7 +478,7 @@ try {
       await refundForm.getByRole("button", { name: "تسجيل المرتجع" }).click();
       await refundForm.getByRole("button", { name: "إلغاء المحاولة" }).waitFor();
       await refundForm.getByRole("button", { name: "إلغاء", exact: true }).click();
-      await page.getByText(/تم تسجيل الإشعار الدائن STG-R-000001/).waitFor();
+      await page.getByText(/اتسجل المرتجع STG-R-000001/).waitFor();
       assert.equal(refunds.length, 1, "refund receipt recovery must not record twice");
 
       // Unknown response that never reached the server: tombstone it first,
@@ -468,7 +492,7 @@ try {
       await page.reload();
       refundForm = await startFreshRefund();
       await refundForm.getByRole("button", { name: "تسجيل المرتجع" }).click();
-      await page.getByText(/تم تسجيل الإشعار الدائن STG-R-000001/).waitFor();
+      await page.getByText(/اتسجل المرتجع STG-R-000001/).waitFor();
       assert.equal(refunds.length, 1, "new refund after abandon must succeed");
       await page.screenshot({ path: destination + "/f-refund-safety-"
         + viewport.width + "x" + viewport.height + ".png" });

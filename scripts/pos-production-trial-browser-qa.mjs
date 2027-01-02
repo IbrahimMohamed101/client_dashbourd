@@ -83,6 +83,30 @@ try {
         assert.equal(route.request().postDataJSON().channel, "restaurant");
         return route.fulfill(json({ status: true, data: quote }));
       }
+      if (path.endsWith("/api/dashboard/pos/sales-history")) {
+        const sum = (rows) => rows.reduce((total, row) => total + row.totals.grossHalalas, 0);
+        const refundedFor = (id) => sum([].filter(row => row.invoiceId === id));
+        const items = [invoice, appInvoice].map(row => {
+          const refundedHalalas = refundedFor(row._id);
+          return { ...row, businessDate: row.issuedAt.slice(0, 10), refundedHalalas,
+            refundCount: refundedHalalas ? 1 : 0,
+            refundStatus: !refundedHalalas ? "none"
+              : refundedHalalas >= row.totals.grossHalalas ? "full" : "partial" };
+        });
+        const grossHalalas = sum(items);
+        const refundedHalalas = items.reduce((total, row) => total + row.refundedHalalas, 0);
+        const day = items[0]?.businessDate ?? "2026-11-07";
+        return route.fulfill(json({ status: true, data: { items,
+          summary: { invoiceCount: items.length, grossHalalas, refundedHalalas,
+            netHalalas: grossHalalas - refundedHalalas, cashHalalas: 0,
+            networkHalalas: grossHalalas, appHalalas: 0 },
+          pagination: { page: 1, limit: 25, total: items.length, pages: 1 },
+          range: { from: day, to: day, allDates: false },
+          currentBusinessDate: day, refundScope: "same_day" } }));
+      }
+      if (/\/api\/dashboard\/pos\/sales\/[a-f0-9]{24}\/timeline$/.test(path)) {
+        return route.fulfill(json({ status: true, data: { events: [], refunds: [] } }));
+      }
       if (path.endsWith("/api/dashboard/pos/sales") && method === "GET") {
         return route.fulfill(json({ status: true, data: [invoice, appInvoice] }));
       }
@@ -125,14 +149,14 @@ try {
       // Do not perform a sale. Read an isolated synthetic invoice from the mocked GET.
       await confirm.getByRole("button", { name: "رجوع للسلة" }).click();
       await page.getByRole("button", { name: "أقسام نقطة البيع" }).click();
-      await page.getByRole("menuitem", { name: "الطلبات والفواتير" }).click();
+      await page.getByRole("menuitem", { name: "سجل المبيعات" }).click();
       const rows = page.getByRole("row");
       await rows.filter({ hasText: "QA-000002" }).waitFor();
       assert.match(await rows.filter({ hasText: "QA-000002" }).innerText(), /جاهز منشور/);
       await rows.filter({ hasText: "QA-000001" })
-        .getByRole("button", { name: "عرض / مرتجع" }).click();
+        .getByRole("button", { name: "تفاصيل QA-000001" }).click();
       const receipt = page.getByRole("dialog", { name: /فاتورة QA-000001/ });
-      await receipt.getByRole("button", { name: "تسجيل مرتجع" }).click();
+      await receipt.getByRole("button", { name: "استرجاع", exact: true }).click();
       const refund = page.getByRole("dialog", { name: /مرتجع الفاتورة QA-000001/ });
       await refund.waitFor();
       assert.equal(await refund.getByRole("button", { name: "شبكة" })
