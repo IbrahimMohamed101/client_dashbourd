@@ -6,9 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { parseHalalas } from "@/features/pos/posDiscountMath";
+import { CashInput } from "./CashInput";
+import { ShiftChoice } from "./ShiftChoice";
 import { ItemStatus } from "./ShiftRecord";
 import { ShiftSignature } from "./ShiftSignature";
-import { receiveShift, shiftErrorMessage, shiftKey, type CurrentShifts, type Shift } from "./shiftHandoverApi";
+import { formatCash, receiveShift, shiftErrorMessage, shiftKey, type CurrentShifts, type Shift } from "./shiftHandoverApi";
 
 export function ReceiveForm({ shift, current }: { shift: Shift; current: CurrentShifts }) {
   const queryClient = useQueryClient();
@@ -17,9 +20,13 @@ export function ReceiveForm({ shift, current }: { shift: Shift; current: Current
   const [pin, setPin] = useState("");
   const [findings, setFindings] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
+  const handedCash = shift.handedOver?.cashHalala ?? null;
+  const [cashMatches, setCashMatches] = useState<boolean>();
+  const [cash, setCash] = useState("");
+  const countedCash = cashMatches ? handedCash : parseHalalas(cash);
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
-    mutationFn: () => receiveShift(shift, { employeeId, pin: pin || undefined, notes,
+    mutationFn: () => receiveShift(shift, { employeeId, pin: pin || undefined, notes, cashHalala: countedCash ?? undefined,
       findings: Object.entries(findings).map(([key, note]) => ({ key, note })) }),
     onSuccess: () => ToastMessage("استلمت الشيفت، والسجل اتقفل.", "success"),
     onError: cause => { setError(shiftErrorMessage(cause)); setPin(""); },
@@ -30,6 +37,10 @@ export function ReceiveForm({ shift, current }: { shift: Shift; current: Current
     event.preventDefault();
     const unexplained = shift.items.find(({ key }) => key in findings && findings[key].trim().length < 3);
     if (unexplained) return setError(`اكتب المشكلة اللي لقيتها في «${unexplained.title}».`);
+    if (handedCash !== null) {
+      if (cashMatches === undefined) return setError("عدّ الكاش اللي في الدرج وأكّد المبلغ.");
+      if (countedCash === null) return setError("اكتب الكاش اللي لقيته في الدرج.");
+    }
     const signer = employees.find(employee => employee.id === employeeId);
     if (!signer) return setError("اختار اسمك.");
     if (signer.hasPin && pin.length !== 4) return setError("اكتب رقمك السري (4 أرقام).");
@@ -70,6 +81,26 @@ export function ReceiveForm({ shift, current }: { shift: Shift; current: Current
             );
           })}
         </ul>
+        {handedCash !== null && (
+          <div className="border-t py-4">
+            <fieldset className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <legend className="sr-only">الكاش في الدرج</legend>
+              <div className="min-w-0">
+                <p className="font-semibold">الكاش في الدرج: <bdi className="tabular-nums">{formatCash(handedCash)}</bdi></p>
+                <p id={shift.id + "-cash-description"} className="mt-0.5 text-sm text-muted-foreground">عدّ الفلوس قبل ما تأكد.</p>
+              </div>
+              <ShiftChoice name={shift.id + "-cash-match"} labels={["المبلغ مظبوط", "المبلغ مختلف"]} value={cashMatches}
+                describedBy={shift.id + "-cash-description"} onChange={matches => { setError(null); setCashMatches(matches); }} />
+            </fieldset>
+            {cashMatches === false && (
+              <div className="mt-3 grid gap-2">
+                <Label htmlFor={shift.id + "-counted-cash"}>لقيت كام؟</Label>
+                <CashInput id={shift.id + "-counted-cash"} autoFocus value={cash}
+                  onChange={value => { setError(null); setCash(value); }} />
+              </div>
+            )}
+          </div>
+        )}
         {shift.notes && (
           <div className="rounded-lg bg-muted p-3 text-sm">
             <p className="font-semibold">{current.notesField.title}</p>
@@ -84,7 +115,7 @@ export function ReceiveForm({ shift, current }: { shift: Shift; current: Current
       <div className="space-y-4 border-t pt-5">
         <ShiftSignature legend="اختار اسمك (اللي بيستلم)" employees={employees} employeeId={employeeId} pin={pin}
           onEmployee={id => { setEmployeeId(id); setPin(""); setError(null); }} onPin={value => { setPin(value); setError(null); }} />
-        <p className="text-sm text-pretty">بعد ما تستلم، أي مشكلة مش مكتوبة هنا بقت مسؤوليتك، ومفيش تعديل على السجل.</p>
+        <p className="text-sm text-pretty">بعد ما تستلم، {handedCash !== null && "الكاش و"}أي مشكلة مش مكتوبة هنا بقت مسؤوليتك، ومفيش تعديل على السجل.</p>
         {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
         <Button type="submit" className="min-h-12 w-full text-base sm:w-auto sm:px-8" disabled={save.isPending}>
           {save.isPending && <Loader2 aria-hidden="true" className="animate-spin" />}

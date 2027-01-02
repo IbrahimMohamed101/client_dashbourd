@@ -1,5 +1,5 @@
 import { Check, TriangleAlert } from "lucide-react";
-import { formatShiftTime, shiftHoursLabel, type Shift, type ShiftItem, type ShiftState } from "./shiftHandoverApi";
+import { cashDifference, cashDifferenceLabel, formatCash, formatShiftTime, shiftHoursLabel, type Shift, type ShiftItem, type ShiftState } from "./shiftHandoverApi";
 
 const GOOD = "bg-primary/10 text-primary dark:bg-primary/30 dark:text-foreground";
 const WAITING = "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200";
@@ -55,6 +55,7 @@ function SignedBy({ label, signature, late = 0 }: {
     <div>
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="font-bold">{signature.name} · <bdi className="tabular-nums">{formatShiftTime(signature.at)}</bdi></dd>
+      {signature.cashHalala !== null && <dd className="text-sm">الكاش: <bdi className="font-semibold tabular-nums">{formatCash(signature.cashHalala)}</bdi></dd>}
       {late > 0 && <dd className="text-sm text-destructive dark:text-foreground">متأخر {late} دقيقة</dd>}
       <dd className="text-xs text-muted-foreground">
         {signature.pinVerified ? "وقّع بالرقم السري" : "من غير رقم سري"}
@@ -78,6 +79,9 @@ export function ShiftRecord({ shift }: { shift: Shift }) {
           ? <SignedBy label="استلم" signature={shift.received} />
           : <div><dt className="text-sm text-muted-foreground">استلم</dt><dd className="font-bold">لسه محدش استلم</dd></div>}
       </dl>
+      {shift.received && shift.received.cashHalala !== null && (cashDifference(shift)
+        ? <p className="text-sm font-semibold text-destructive dark:text-foreground">{cashDifferenceLabel(cashDifference(shift))}</p>
+        : <p className="text-sm font-semibold text-primary dark:text-foreground">الاتنين متفقين على الكاش</p>)}
       <ul className="grid gap-3 border-t pt-4 sm:grid-cols-2">
         {shift.items.map(item => <li key={item.key}><ItemStatus item={item} /></li>)}
       </ul>

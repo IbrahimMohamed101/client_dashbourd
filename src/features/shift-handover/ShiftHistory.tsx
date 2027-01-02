@@ -7,11 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getCurrentKSAMonth } from "@/utils/ksaDate";
 import { ShiftRecord, ShiftStateBadge, ShiftTitle } from "./ShiftRecord";
-import { formatShiftDay, hasProblem, shiftErrorMessage, shiftHistoryOptions, type Shift } from "./shiftHandoverApi";
+import { cashDifference, cashDifferenceLabel, formatCash, formatShiftDay, hasProblem, shiftErrorMessage, shiftHistoryOptions, type Shift } from "./shiftHandoverApi";
 
 function historyHint(shift: Shift) {
   const issues = shift.items.filter(item => item.status === "issue").length + (shift.received?.findings.length ?? 0);
   return [["", "مشكلة", "مشكلتين"][issues] ?? `${issues} مشاكل`,
+    cashDifference(shift) ? cashDifferenceLabel(cashDifference(shift)) : "",
     shift.handedOver?.lateMinutes ? `متأخر ${shift.handedOver.lateMinutes} د` : ""].filter(Boolean).join(" · ");
 }
 
@@ -57,6 +58,9 @@ export function ShiftHistory() {
                 <details className="group">
                   <summary className="flex min-h-16 cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-4 py-3 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
                     <span className="min-w-0 flex-1 basis-48"><ShiftTitle shift={shift} /></span>
+                    {typeof shift.handedOver?.cashHalala === "number" && !cashDifference(shift) && (
+                      <span className="text-sm text-muted-foreground">الكاش <bdi className="tabular-nums">{formatCash(shift.handedOver.cashHalala)}</bdi></span>
+                    )}
                     {historyHint(shift) && <span className="text-sm font-medium text-destructive dark:text-foreground">{historyHint(shift)}</span>}
                     <ShiftStateBadge state={shift.state} />
                     <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />

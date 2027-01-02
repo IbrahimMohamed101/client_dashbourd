@@ -1,17 +1,20 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2, TriangleAlert } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { ToastMessage } from "@/components/global/ToastMessage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { parseHalalas } from "@/features/pos/posDiscountMath";
+import { CashInput } from "./CashInput";
+import { ShiftChoice } from "./ShiftChoice";
 import { ShiftSignature } from "./ShiftSignature";
 import {
   handOverShift, shiftErrorMessage, shiftKey, type CurrentShifts, type Shift, type ShiftItem,
 } from "./shiftHandoverApi";
 
-type Draft = { items: Record<string, { status?: ShiftItem["status"]; note: string }>; notes: string };
+type Draft = { items: Record<string, { status?: ShiftItem["status"]; note: string }>; notes: string; cash?: string };
 const EMPTY: Draft = { items: {}, notes: "" };
 const draftKey = (shift: Shift) => "shift-handover:" + shift.id;
 
@@ -23,13 +26,6 @@ function readDraft(shift: Shift): Draft {
   } catch { return EMPTY; }
 }
 
-const CHOICES = [
-  { status: "ok", label: "تمام", icon: Check,
-    checked: "has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground" },
-  { status: "issue", label: "فيه مشكلة", icon: TriangleAlert,
-    checked: "has-checked:border-destructive has-checked:bg-destructive has-checked:text-white" },
-] as const;
-
 export function HandOverForm({ shift, current }: { shift: Shift; current: CurrentShifts }) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState(() => readDraft(shift));
@@ -39,8 +35,9 @@ export function HandOverForm({ shift, current }: { shift: Shift; current: Curren
   useEffect(() => {
     try { localStorage.setItem(draftKey(shift), JSON.stringify(draft)); } catch { /* storage is a convenience */ }
   }, [draft, shift]);
+  const cashHalala = parseHalalas(draft.cash ?? "");
   const save = useMutation({
-    mutationFn: () => handOverShift(shift, { employeeId, pin: pin || undefined, notes: draft.notes,
+    mutationFn: () => handOverShift(shift, { employeeId, pin: pin || undefined, notes: draft.notes, cashHalala: cashHalala!,
       items: current.checklist.map(({ key }) => ({ key, status: draft.items[key].status!, note: draft.items[key].note })) }),
     onSuccess: () => {
       localStorage.removeItem(draftKey(shift));
@@ -64,6 +61,7 @@ export function HandOverForm({ shift, current }: { shift: Shift; current: Curren
       draft.items[key]?.status === "issue" && draft.items[key].note.trim().length < 3);
     if (missing) return setError(`لسه مراجعتش «${missing.title}».`);
     if (unexplained) return setError(`اكتب المشكلة في «${unexplained.title}».`);
+    if (cashHalala === null) return setError(draft.cash ? "راجع مبلغ الكاش: اكتب الرقم من غير فواصل." : "اكتب الكاش اللي في الدرج. لو مفيش، اكتب 0.");
     if (!employeeId) return setError("اختار اسمك.");
     if (needsPin && pin.length !== 4) return setError("اكتب رقمك السري (4 أرقام).");
     setError(null);
@@ -89,15 +87,8 @@ export function HandOverForm({ shift, current }: { shift: Shift; current: Curren
                     <p className="font-semibold" aria-hidden="true">{title}</p>
                     <p id={id + "-description"} className="mt-0.5 text-sm text-pretty text-muted-foreground">{description}</p>
                   </div>
-                  <div className="grid shrink-0 grid-cols-2 gap-2 sm:w-64">
-                    {CHOICES.map(({ status, label, icon: Icon, checked }) => (
-                      <label key={status} className={"flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg border text-sm font-medium transition-colors hover:border-foreground/40 has-focus-visible:ring-3 has-focus-visible:ring-ring/50 " + checked}>
-                        <input type="radio" className="sr-only" name={id} checked={item?.status === status}
-                          aria-describedby={id + "-description"} onChange={() => setItem(key, { status })} />
-                        <Icon aria-hidden="true" className="size-4" /> {label}
-                      </label>
-                    ))}
-                  </div>
+                  <ShiftChoice name={id} labels={["تمام", "فيه مشكلة"]} describedBy={id + "-description"}
+                    value={item?.status && item.status === "ok"} onChange={ok => setItem(key, { status: ok ? "ok" : "issue" })} />
                 </fieldset>
                 {item?.status === "issue" && (
                   <div className="mt-3 grid gap-2">
@@ -110,7 +101,13 @@ export function HandOverForm({ shift, current }: { shift: Shift; current: Curren
             );
           })}
         </ul>
-        <div className="grid gap-2 border-t pt-4">
+        <div className="grid gap-2 border-y py-4">
+          <Label htmlFor={shift.id + "-cash"} className="text-base font-semibold">الكاش في الدرج</Label>
+          <p id={shift.id + "-cash-description"} className="text-sm text-muted-foreground">عدّ الفلوس واكتب المبلغ اللي هتسيبه في الدرج.</p>
+          <CashInput id={shift.id + "-cash"} describedBy={shift.id + "-cash-description"} value={draft.cash ?? ""}
+            onChange={cash => { setError(null); setDraft(before => ({ ...before, cash })); }} />
+        </div>
+        <div className="grid gap-2 pt-4">
           <Label htmlFor={shift.id + "-notes"} className="text-base font-semibold">
             {current.notesField.title} <span className="text-sm font-normal text-muted-foreground">(لو فيه)</span>
           </Label>
