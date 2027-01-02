@@ -1,19 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PosRefundDialog } from "./PosRefundDialog";
-import { refundDefaultMethod } from "./posRefundMethods";
-import { PosInvoiceHistory } from "./PosInvoiceHistory";
-import { listPosRefunds, listPosSales, type PosInvoice } from "./financialApi";
-import type { PublishedPosCatalog } from "./catalogApi";
+import { REFUND_REASONS, refundDefaultMethod } from "./posRefundMethods";
+import { listPosRefunds, recordPosRefund, type PosInvoice } from "./financialApi";
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: { id: "synthetic-operator" } }),
 }));
 vi.mock("./financialApi", () => ({
   listPosRefunds: vi.fn(),
-  listPosSales: vi.fn(),
   recordPosRefund: vi.fn(), getPosRefund: vi.fn(),
   getPosOperation: vi.fn(), getActivePosOperation: vi.fn(), abandonPosOperation: vi.fn(),
 }));
@@ -39,17 +36,9 @@ const invoice = {
   externalOrderNumber: null, appPaymentStatus: null,
 } satisfies PosInvoice;
 
-const catalog: PublishedPosCatalog = {
-  revision: 3, categories: [], products: [],
-  channels: [{ id: "restaurant", label: "المطعم" },
-    { id: "jahez", label: "جاهز منشور" }],
-};
-
 beforeEach(() => {
   vi.mocked(listPosRefunds).mockReset();
   vi.mocked(listPosRefunds).mockResolvedValue([]);
-  vi.mocked(listPosSales).mockReset();
-  vi.mocked(listPosSales).mockResolvedValue([]);
   sessionStorage.clear();
 });
 afterEach(cleanup);
@@ -94,21 +83,30 @@ describe("POS refund payment method defaults", () => {
   });
 });
 
-describe("POS history channel name from published catalog", () => {
-  it("shows Arabic fallback and published labels in table and channel filter", async () => {
-    vi.mocked(listPosSales).mockResolvedValue([
-      { ...invoice, _id: "jahez", number: "QA-001", channel: "jahez" },
-      { ...invoice, _id: "keeta", number: "QA-002", channel: "keeta" },
-      { ...invoice, _id: "future", number: "QA-003", channel: "future-id" },
-    ]);
+describe("POS full return", () => {
+  it("fills every remaining quantity and takes a ready-made reason in two presses", async () => {
+    vi.mocked(listPosRefunds).mockResolvedValue([]);
+    vi.mocked(recordPosRefund).mockResolvedValue({ _id: "refund" } as never);
     const user = userEvent.setup();
-    render(<PosInvoiceHistory catalog={catalog} onSale={() => undefined} />);
-    expect(await screen.findByRole("cell", { name: "جاهز منشور" })).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "كيتا" })).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "future-id" })).toBeInTheDocument();
-    const filter = screen.getByRole("combobox", { name: "قناة الفواتير" });
-    await user.selectOptions(filter, "jahez");
-    expect(screen.getByRole("cell", { name: "QA-001" })).toBeInTheDocument();
-    expect(screen.queryByRole("cell", { name: "QA-002" })).not.toBeInTheDocument();
+    const two = { ...invoice, lines: [{ ...invoice.lines[0], quantity: 3, grossHalalas: 2100 }] };
+    render(<PosRefundDialog invoice={two} operatorId="synthetic-operator"
+      onClose={() => undefined} onRecorded={() => undefined} />);
+    await user.click(await screen.findByRole("button", { name: "استرجاع الفاتورة كاملة" }));
+    expect(screen.getByRole("spinbutton", { name: /كمية مرتجع/ })).toHaveValue(3);
+    await user.click(screen.getByRole("button", { name: REFUND_REASONS[0] }));
+    await user.click(screen.getByRole("button", { name: "تسجيل المرتجع" }));
+    await waitFor(() => expect(recordPosRefund).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: REFUND_REASONS[0], lines: [{ lineId: "line", quantity: 3 }] }),
+      expect.anything(),
+    ));
+  });
+
+  it("only offers what is left after an earlier partial return", async () => {
+    vi.mocked(listPosRefunds).mockResolvedValue([{ lines: [{ lineId: "line", quantity: 1 }] }] as never);
+    const user = userEvent.setup();
+    render(<PosRefundDialog invoice={{ ...invoice, lines: [{ ...invoice.lines[0], quantity: 3 }] }}
+      onClose={() => undefined} onRecorded={() => undefined} />);
+    await user.click(await screen.findByRole("button", { name: "استرجاع كل المتبقي من الفاتورة" }));
+    expect(screen.getByRole("spinbutton", { name: /كمية مرتجع/ })).toHaveValue(2);
   });
 });

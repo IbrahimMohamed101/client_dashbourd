@@ -23,7 +23,16 @@ vi.mock("@/components/ui/sidebar", () => ({
   ),
 }));
 
-vi.mock("./financialApi", () => ({ listPosSales: vi.fn().mockResolvedValue([]) }));
+vi.mock("./financialApi", () => ({
+  listPosSales: vi.fn().mockResolvedValue([]),
+  searchPosSales: vi.fn().mockResolvedValue({
+    items: [], pagination: { page: 1, limit: 25, total: 0, pages: 1 },
+    summary: { invoiceCount: 0, grossHalalas: 0, refundedHalalas: 0, netHalalas: 0,
+      cashHalalas: 0, networkHalalas: 0, appHalalas: 0 },
+    range: { from: "2026-12-31", to: "2026-12-31", allDates: false },
+    currentBusinessDate: "2026-12-31", refundScope: "same_day",
+  }),
+}));
 vi.mock("@/components/pages/subscriptions/create/CreateSubscriptionFormContent", () => ({
   CreateSubscriptionFormContent: ({ allowedPaymentMethods }: { allowedPaymentMethods?: readonly string[] }) =>
     <div data-testid="existing-subscription-form" data-allowed-methods={allowedPaymentMethods?.join(",") ?? "all"} />,
@@ -122,9 +131,9 @@ describe("POS operations dashboard Staging shell", () => {
   it("shows actual Staging invoice history filters without inventing invoices", async () => {
     const user = userEvent.setup();
     render(<PosOperationsShell catalog={catalog} />);
-    await user.click(screen.getByRole("button", { name: "أقسام نقطة البيع" }));
-    await user.click(screen.getByRole("menuitem", { name: "الطلبات والفواتير" }));
-    const section = within(screen.getByRole("region", { name: "الطلبات والفواتير" }));
+    // One press from the sale screen, without opening the sections menu.
+    await user.click(screen.getByRole("button", { name: "سجل المبيعات" }));
+    const section = within(screen.getByRole("region", { name: "سجل المبيعات" }));
     await user.type(section.getByRole("searchbox", { name: "بحث الفواتير" }), "K-123");
     expect(section.getByRole("searchbox", { name: "بحث الفواتير" })).toHaveValue("K-123");
     await user.selectOptions(section.getByRole("combobox", { name: "قناة الفواتير" }), "keeta");

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, Plus, Printer } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -83,22 +83,29 @@ function printReceipt() {
   }
 }
 
-export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIssued = false, autoPrint = false }: {
+export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIssued = false, autoPrint = false, reprint = false, onPrint }: {
   doc: Document;
   onClose: () => void;
   onRefund?: () => void;
   channels?: readonly PosChannel[];
   justIssued?: boolean;
   autoPrint?: boolean;
+  /** From the sales log: the paper says it is a copy, so it cannot pass for a second sale. */
+  reprint?: boolean;
+  onPrint?: () => void;
 }) {
+  const [openedAt] = useState(() => new Date());
+  const notifyPrint = useRef(onPrint);
+  useEffect(() => { notifyPrint.current = onPrint; }, [onPrint]);
+  const print = () => { printReceipt(); notifyPrint.current?.(); };
   // Print once per issued document, after the dialog has painted. The effect
   // only re-runs when the document changes; cleanup cancels a pending print
   // (also keeps React StrictMode's double-invoke to a single print).
   useEffect(() => {
-    if (!autoPrint || !justIssued) return;
-    const timer = window.setTimeout(() => printReceipt(), 250);
+    if (!autoPrint || !(justIssued || reprint)) return;
+    const timer = window.setTimeout(() => { printReceipt(); notifyPrint.current?.(); }, 250);
     return () => window.clearTimeout(timer);
-  }, [autoPrint, justIssued, doc._id]);
+  }, [autoPrint, justIssued, reprint, doc._id]);
   const credit = "invoiceNumber" in doc;
   const staging = doc.documentType === "STAGING_TEST_NON_TAX" ||
     doc.documentKind === "STAGING_TEST_NON_TAX" ||
@@ -215,12 +222,15 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
             <h2 className="pos-title my-2 border-y py-2 text-xl font-extrabold">
               {credit ? "إشعار دائن — Credit Note" : "فاتورة ضريبية — Tax Invoice"}
             </h2>
+            {reprint && <p className="mb-2 border border-dashed p-1 text-xs font-bold">
+              نسخة — Copy · طُبعت {openedAt.toLocaleString("ar-SA-u-nu-latn", { timeZone: "Asia/Riyadh", dateStyle: "short", timeStyle: "short" })}
+            </p>}
             {staging && <p className="mb-2 border border-dashed p-2 font-bold">تجريبية — Staging · STAGING_TEST_NON_TAX</p>}
           </div>
           <div className="grid gap-0.5 text-xs">
             <p>الرقم: <strong dir="ltr">{doc.number}</strong></p>
             {credit && <p>الفاتورة الأصلية: <b dir="ltr">{doc.invoiceNumber}</b></p>}
-            <p>تاريخ الإصدار: {new Date(issuedAt).toLocaleString("ar-SA-u-nu-latn")}</p>
+            <p>تاريخ الإصدار: {new Date(issuedAt).toLocaleString("ar-SA-u-nu-latn", { timeZone: "Asia/Riyadh" })}</p>
             {!credit && <p>قناة البيع: {posChannelLabel(doc.channel, channels)}</p>}
             {staff && <p>للموظف: <strong>{staff.name}</strong> (كود {staff.code}) — خصم {staff.discountPercent}%</p>}
             {!credit && legacyServiceModeNames[doc.serviceMode] && (
@@ -257,8 +267,8 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
         </section>
         <DialogFooter className="shrink-0 border-t pt-3">
           {!credit && onRefund && <Button type="button" variant="outline" onClick={onRefund}>تسجيل مرتجع</Button>}
-          <Button type="button" variant="outline" className={justIssued ? "min-h-12 gap-2" : undefined} onClick={() => printReceipt()}>
-            {justIssued && <Printer aria-hidden="true" className="size-4" />}طباعة
+          <Button type="button" variant="outline" className={justIssued ? "min-h-12 gap-2" : undefined} onClick={print}>
+            {justIssued && <Printer aria-hidden="true" className="size-4" />}{reprint ? "طباعة نسخة" : "طباعة"}
           </Button>
           {justIssued ? (
             <Button type="button" autoFocus className="min-h-12 flex-1 gap-2 text-base font-bold" onClick={onClose}>
@@ -270,15 +280,16 @@ export function PosTaxDocumentReceipt({ doc, onClose, onRefund, channels, justIs
     </Dialog>
   );
 }
-export function PosInvoiceReceipt({ invoice, onClose, onRefund, channels, justIssued, autoPrint }: {
+type ReprintProps = { autoPrint?: boolean; reprint?: boolean; onPrint?: () => void };
+export function PosInvoiceReceipt({ invoice, onClose, onRefund, channels, justIssued, ...printing }: {
   invoice: PosInvoice; onClose: () => void; onRefund?: () => void;
-  channels?: readonly PosChannel[]; justIssued?: boolean; autoPrint?: boolean;
-}) {
+  channels?: readonly PosChannel[]; justIssued?: boolean;
+} & ReprintProps) {
   return <PosTaxDocumentReceipt doc={invoice} onClose={onClose} onRefund={onRefund} channels={channels}
-    justIssued={justIssued} autoPrint={autoPrint} />;
+    justIssued={justIssued} {...printing} />;
 }
-export function PosCreditNoteReceipt({ refund, onClose }: {
+export function PosCreditNoteReceipt({ refund, onClose, ...printing }: {
   refund: PosRefund; onClose: () => void;
-}) {
-  return <PosTaxDocumentReceipt doc={refund} onClose={onClose} />;
+} & ReprintProps) {
+  return <PosTaxDocumentReceipt doc={refund} onClose={onClose} {...printing} />;
 }

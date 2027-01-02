@@ -3,7 +3,8 @@ import { isBranchOperator } from "@/lib/rolePermissions";
 
 export function isPosPreviewPath(path: string) {
   return path === "/pos" || path === "/pos/" ||
-    path === "/pos/menu" || path === "/pos/menu/";
+    path === "/pos/menu" || path === "/pos/menu/" ||
+    path === "/pos/sales" || path === "/pos/sales/";
 }
 export function canAccessPosPreview(role: UserRole, path = "/pos") {
   // Role-only route policy; server /api/dashboard/pos/status controls

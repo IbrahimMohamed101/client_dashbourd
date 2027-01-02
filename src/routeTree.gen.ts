@@ -42,6 +42,7 @@ import { Route as ProtectedAddonsIndexRouteImport } from './routes/_protected/ad
 import { Route as ProtectedAccountingIndexRouteImport } from './routes/_protected/accounting/index'
 import { Route as ProtectedUsersCreateRouteImport } from './routes/_protected/users/create'
 import { Route as ProtectedSubscriptionsCreateRouteImport } from './routes/_protected/subscriptions/create'
+import { Route as ProtectedPosSalesRouteImport } from './routes/_protected/pos/sales'
 import { Route as ProtectedPosMenuRouteImport } from './routes/_protected/pos/menu'
 import { Route as ProtectedPackagesCreateRouteImport } from './routes/_protected/packages/create'
 import { Route as ProtectedOneTimeOrdersOrderIdRouteImport } from './routes/_protected/one-time-orders/$orderId'
@@ -243,6 +244,11 @@ const ProtectedSubscriptionsCreateRoute =
     path: '/subscriptions/create',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
+const ProtectedPosSalesRoute = ProtectedPosSalesRouteImport.update({
+  id: '/pos/sales',
+  path: '/pos/sales',
+  getParentRoute: () => ProtectedRouteRoute,
+} as any)
 const ProtectedPosMenuRoute = ProtectedPosMenuRouteImport.update({
   id: '/pos/menu',
   path: '/pos/menu',
@@ -350,6 +356,7 @@ export interface FileRoutesByFullPath {
   '/one-time-orders/$orderId': typeof ProtectedOneTimeOrdersOrderIdRoute
   '/packages/create': typeof ProtectedPackagesCreateRoute
   '/pos/menu': typeof ProtectedPosMenuRoute
+  '/pos/sales': typeof ProtectedPosSalesRoute
   '/subscriptions/create': typeof ProtectedSubscriptionsCreateRoute
   '/users/create': typeof ProtectedUsersCreateRoute
   '/accounting/': typeof ProtectedAccountingIndexRoute
@@ -401,6 +408,7 @@ export interface FileRoutesByTo {
   '/one-time-orders/$orderId': typeof ProtectedOneTimeOrdersOrderIdRoute
   '/packages/create': typeof ProtectedPackagesCreateRoute
   '/pos/menu': typeof ProtectedPosMenuRoute
+  '/pos/sales': typeof ProtectedPosSalesRoute
   '/subscriptions/create': typeof ProtectedSubscriptionsCreateRoute
   '/users/create': typeof ProtectedUsersCreateRoute
   '/accounting': typeof ProtectedAccountingIndexRoute
@@ -454,6 +462,7 @@ export interface FileRoutesById {
   '/_protected/one-time-orders/$orderId': typeof ProtectedOneTimeOrdersOrderIdRoute
   '/_protected/packages/create': typeof ProtectedPackagesCreateRoute
   '/_protected/pos/menu': typeof ProtectedPosMenuRoute
+  '/_protected/pos/sales': typeof ProtectedPosSalesRoute
   '/_protected/subscriptions/create': typeof ProtectedSubscriptionsCreateRoute
   '/_protected/users/create': typeof ProtectedUsersCreateRoute
   '/_protected/accounting/': typeof ProtectedAccountingIndexRoute
@@ -507,6 +516,7 @@ export interface FileRouteTypes {
     | '/one-time-orders/$orderId'
     | '/packages/create'
     | '/pos/menu'
+    | '/pos/sales'
     | '/subscriptions/create'
     | '/users/create'
     | '/accounting/'
@@ -558,6 +568,7 @@ export interface FileRouteTypes {
     | '/one-time-orders/$orderId'
     | '/packages/create'
     | '/pos/menu'
+    | '/pos/sales'
     | '/subscriptions/create'
     | '/users/create'
     | '/accounting'
@@ -610,6 +621,7 @@ export interface FileRouteTypes {
     | '/_protected/one-time-orders/$orderId'
     | '/_protected/packages/create'
     | '/_protected/pos/menu'
+    | '/_protected/pos/sales'
     | '/_protected/subscriptions/create'
     | '/_protected/users/create'
     | '/_protected/accounting/'
@@ -893,6 +905,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedSubscriptionsCreateRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
+    '/_protected/pos/sales': {
+      id: '/_protected/pos/sales'
+      path: '/pos/sales'
+      fullPath: '/pos/sales'
+      preLoaderRoute: typeof ProtectedPosSalesRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
     '/_protected/pos/menu': {
       id: '/_protected/pos/menu'
       path: '/pos/menu'
@@ -1021,6 +1040,7 @@ interface ProtectedRouteRouteChildren {
   ProtectedOneTimeOrdersOrderIdRoute: typeof ProtectedOneTimeOrdersOrderIdRoute
   ProtectedPackagesCreateRoute: typeof ProtectedPackagesCreateRoute
   ProtectedPosMenuRoute: typeof ProtectedPosMenuRoute
+  ProtectedPosSalesRoute: typeof ProtectedPosSalesRoute
   ProtectedSubscriptionsCreateRoute: typeof ProtectedSubscriptionsCreateRoute
   ProtectedUsersCreateRoute: typeof ProtectedUsersCreateRoute
   ProtectedAccountingIndexRoute: typeof ProtectedAccountingIndexRoute
@@ -1072,6 +1092,7 @@ const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
   ProtectedOneTimeOrdersOrderIdRoute: ProtectedOneTimeOrdersOrderIdRoute,
   ProtectedPackagesCreateRoute: ProtectedPackagesCreateRoute,
   ProtectedPosMenuRoute: ProtectedPosMenuRoute,
+  ProtectedPosSalesRoute: ProtectedPosSalesRoute,
   ProtectedSubscriptionsCreateRoute: ProtectedSubscriptionsCreateRoute,
   ProtectedUsersCreateRoute: ProtectedUsersCreateRoute,
   ProtectedAccountingIndexRoute: ProtectedAccountingIndexRoute,

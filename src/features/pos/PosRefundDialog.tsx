@@ -9,7 +9,7 @@ import {
 import { parseApiError } from "@/lib/apiErrors";
 import { formatPreviewAmount } from "./previewCatalog";
 import { estimateRefundGrossHalalas } from "./posRefundEstimate";
-import { refundDefaultMethod } from "./posRefundMethods";
+import { REFUND_REASONS, refundDefaultMethod } from "./posRefundMethods";
 import {
   listPosRefunds, recordPosRefund, getPosRefund, getPosOperation, getActivePosOperation, abandonPosOperation,
   type PosInvoice, type PosRefund, type PosRefundRequest,
@@ -63,6 +63,14 @@ export function PosRefundDialog({ invoice, operatorId, canReturnStaffMeal = fals
     Math.max(0, original - prior.reduce((sum, refund) => sum
       + refund.lines.filter(line => line.lineId === lineId)
         .reduce((q, line) => q + line.quantity, 0), 0));
+
+  // The free staff meal stays out of a cashier's full return; the server says so too.
+  const returnable = (line: PosInvoice["lines"][number]) =>
+    invoice.staff?.freeMeal?.lineId === line.id && !canReturnStaffMeal ? 0 : remaining(line.id, line.quantity);
+  const fullQuantities = Object.fromEntries(invoice.lines.map(line => [line.id, returnable(line)]));
+  const hasReturnable = Object.values(fullQuantities).some(quantity => quantity > 0);
+  const fullSelected = hasReturnable
+    && invoice.lines.every(line => (quantities[line.id] ?? 0) === fullQuantities[line.id]);
 
   const lines = invoice.lines
     .map(line => ({ lineId: line.id, quantity: quantities[line.id] ?? 0 }))
@@ -200,10 +208,17 @@ export function PosRefundDialog({ invoice, operatorId, canReturnStaffMeal = fals
         <section aria-label="تفاصيل المرتجع" className="min-h-0 flex-1 space-y-4 overflow-y-auto">
           {loading ? <p role="status">جاري تحميل الكميات المرتجعة…</p> : (
             <div className="space-y-2">
-              <h3 className="font-semibold">اختر كمية المرتجع لكل سطر</h3>
+              <Button type="button" variant={fullSelected ? "secondary" : "outline"} aria-pressed={fullSelected}
+                className={"min-h-12 w-full gap-2 border-2 font-bold " + (fullSelected ? "border-primary bg-primary/10 text-foreground" : "")}
+                disabled={!hasReturnable || busy || loadFailed}
+                onClick={() => setQuantities(fullSelected ? {} : fullQuantities)}>
+                {fullSelected && <Check aria-hidden="true" className="size-4 text-primary" />}
+                {prior.length > 0 ? "استرجاع كل المتبقي من الفاتورة" : "استرجاع الفاتورة كاملة"}
+              </Button>
+              <h3 className="font-semibold">أو اختر كمية المرتجع لكل سطر</h3>
               {invoice.lines.map(line => {
                 const staffMeal = invoice.staff?.freeMeal?.lineId === line.id;
-                const allowed = staffMeal && !canReturnStaffMeal ? 0 : remaining(line.id, line.quantity);
+                const allowed = returnable(line);
                 return (
                   <div key={line.id} className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-2 rounded-lg border p-3">
                     <div className="min-w-0">
@@ -230,6 +245,13 @@ export function PosRefundDialog({ invoice, operatorId, canReturnStaffMeal = fals
               })}
             </div>
           )}
+          <div role="group" aria-label="أسباب جاهزة" className="flex flex-wrap gap-2">
+            {REFUND_REASONS.map(text => (
+              <Button key={text} type="button" variant={reason === text ? "secondary" : "outline"}
+                aria-pressed={reason === text} className="min-h-11" disabled={busy}
+                onClick={() => setReason(text)}>{text}</Button>
+            ))}
+          </div>
           <label className="grid gap-2 text-sm font-medium">
             سبب المرتجع (إجباري)
             <Textarea aria-label="سبب المرتجع" rows={3} value={reason}

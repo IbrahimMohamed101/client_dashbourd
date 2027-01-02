@@ -12,6 +12,7 @@ import {
   CircleHelpIcon,
   Clock,
   CreditCard,
+  History,
   LayoutDashboardIcon,
   MapPin,
   MinusCircle,
@@ -41,6 +42,11 @@ export const NavLinksData = {
       title: "نقطة البيع",
       url: "/pos",
       icon: <ReceiptText />,
+    },
+    {
+      title: "سجل المبيعات",
+      url: "/pos/sales",
+      icon: <History />,
     },
     {
       title: "منيو الكاشير",
